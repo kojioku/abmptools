@@ -1745,7 +1745,10 @@ class TopExporter:
                 else:
                     if combrule == 2:       # Lorentz-Berthelot
                         sigma = (s1 + s2) * 0.5
-                    elif combrule == 3:     # OPLS geometric
+                    elif combrule in (1, 3):
+                        # 3: OPLS geometric. 1: GROMACS takes the geometric
+                        # mean of c6 and of c12, which is exactly the
+                        # geometric mean of sigma and of epsilon.
                         sigma = (s1 * s2) ** 0.5
                     else:
                         sigma = (s1 + s2) * 0.5

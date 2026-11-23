@@ -580,3 +580,70 @@ def test_the_public_surface_matches_what_the_docs_send_people_to():
 
     missing = [n for n in tr.__all__ if not hasattr(tr, n)]
     assert not missing, f"__all__ にあるのに存在しない: {missing}"
+
+
+class TestGro2udfNojumpGoesNextToTheOutput:
+    """`-pbc nojump` の書き出しは UDF の隣。 入力の軌跡の隣には書かない。
+
+    以前は ``<input>_nojump.xtc`` を入力の隣に書いていて、 出力先を別に
+    指定していても、 共有のデータ置き場 (書いてほしくない場所) に
+    ファイルができた。 偽の gmx で ``trjconv`` を本当に走らせ、 入力の
+    フォルダを読み取り専用にしたうえで中身が変わらないことを見る。
+    """
+
+    @pytest.fixture
+    def fake_gmx(self, tmp_path):
+        """``trjconv -f A -o B`` を A -> B のコピーとして演じる偽の gmx。"""
+        import stat
+        import sys
+
+        bindir = tmp_path / "bin"
+        bindir.mkdir()
+        exe = bindir / "gmx"
+        exe.write_text(
+            "#!{}\n"
+            "import shutil, sys\n"
+            "a = sys.argv[1:]\n"
+            "shutil.copyfile(a[a.index('-f') + 1], a[a.index('-o') + 1])\n"
+            .format(sys.executable))
+        exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+        return str(exe)
+
+    def test_the_input_folder_is_not_written_to(self, tmp_path, fake_gmx,
+                                                monkeypatch, capsys):
+        import os
+        import stat
+
+        from abmptools.gro2udf import top_exporter
+        from abmptools.gro2udf.cli import _run_from_top
+
+        seen = {}
+
+        class _Exporter:
+            def export(self, top_path, gro_path, template_path, out_path, **kw):
+                seen["trajectory_path"] = kw["trajectory_path"]
+
+        monkeypatch.setattr(top_exporter, "TopExporter", _Exporter)
+
+        data = tmp_path / "shared_data"
+        data.mkdir()
+        for name in ("a.top", "b.gro", "md.xtc"):
+            (data / name).write_text("x\n")
+        outdir = tmp_path / "out"
+        outdir.mkdir()
+        before = sorted(os.listdir(data))
+        data.chmod(stat.S_IRUSR | stat.S_IXUSR)       # 読み取り専用
+        try:
+            _run_from_top(["gro2udf", "--from-top", str(data / "a.top"),
+                           str(data / "b.gro"),
+                           "--trajectory", str(data / "md.xtc"),
+                           "--gmx", fake_gmx, "--ff", "",
+                           "--out", str(outdir / "sys.udf")])
+        finally:
+            data.chmod(stat.S_IRWXU)
+        assert sorted(os.listdir(data)) == before
+        prepared = outdir / "md_nojump.xtc"
+        assert prepared.is_file()
+        assert seen["trajectory_path"] == str(prepared.resolve())
+        out = capsys.readouterr().out
+        assert "Prepared (-pbc nojump): {}".format(prepared.resolve()) in out

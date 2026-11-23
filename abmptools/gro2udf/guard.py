@@ -10,9 +10,11 @@ the conversion appeared to succeed and produced a UDF that was quietly wrong.
 
 The case that motivated this: a Martini 2 topology keeps every non-bonded
 parameter in ``[ nonbond_params ]`` and leaves ``[ atomtypes ]`` at
-``c6 = c12 = 0``. gro2udf ignores ``[ nonbond_params ]``, so the UDF came out
-with **zero** ``Pair_Interaction`` entries, no warning, and an
+``c6 = c12 = 0``. gro2udf used to ignore ``[ nonbond_params ]``, so the UDF
+came out with **zero** ``Pair_Interaction`` entries, no warning, and an
 ``Interaction_Site_Type[].Range`` of 0 (it is derived as ``sigma * 1.5``).
+Both ``[ nonbond_params ]`` and comb-rule 1 (c6/c12) are read now; what is
+left here is what still cannot be written.
 
 Two severities, because the two failures are not equally recoverable:
 
@@ -24,8 +26,8 @@ warning
     and this has been gro2udf's behaviour for every all-atom topology so far,
     so it must not start failing conversions that used to run.
 
-This module only detects. Adding real support for these features is separate
-work.
+This module only detects; support for a feature is added in the parser /
+adapter, and the feature is then taken off these lists.
 """
 from __future__ import annotations
 
@@ -110,6 +112,16 @@ SUPPORTED_ANGLE_FUNCTS = frozenset({1, 2, 10})
 SUPPORTED_TORSION_FUNCTS = frozenset({1, 3, 4, 9})
 
 _FUNCT_NOTE = {
+}
+
+#: Why a dihedral funct outside :data:`SUPPORTED_TORSION_FUNCTS` is dropped.
+_DIHEDRAL_DROP_REASON = {
+    2: "it is a harmonic improper (k (xi - xi0)^2), and COGNAC has no "
+       "harmonic improper",
+    5: "the Fourier dihedral is not mapped",
+    8: "tabulated dihedrals are not read",
+    10: "restricted dihedrals are not mapped",
+    11: "combined bending-torsion is not mapped",
 }
 _SECTION_RE = re.compile(r"^\s*\[\s*([A-Za-z_0-9]+)\s*\]")
 
@@ -293,6 +305,28 @@ def phase_is_writable(phase) -> bool:
                abs(value - 360.0)) <= PHASE_TOLERANCE_DEG
 
 
+def _unwritable_c6c12(raw) -> List[str]:
+    """comb-rule 1 entries (of the used types) that have no sigma/epsilon."""
+    from .top_model import lj_c6c12_writable
+
+    used = {a[1] for mol in (getattr(raw, "atomlist", []) or [])
+            for a in mol if len(a) > 1}
+    bad: List[str] = []
+    for at in getattr(raw, "atomtypes", []) or []:
+        if used and at[0] not in used:
+            continue
+        if not lj_c6c12_writable(at[3], at[4]):
+            bad.append("[ atomtypes ] {} ({:g}, {:g})".format(at[0], at[3], at[4]))
+    for (t1, t2), (c6, c12) in sorted(
+            (getattr(raw, "nonbond_params", {}) or {}).items()):
+        if used and not (t1 in used and t2 in used):
+            continue
+        if not lj_c6c12_writable(c6, c12):
+            bad.append("[ nonbond_params ] {} {} ({:g}, {:g})"
+                       .format(t1, t2, c6, c12))
+    return bad
+
+
 def check_top(raw, sections: Dict[str, int],
               dihedral_functs: Optional[List[int]] = None
               ) -> Tuple[List[str], List[str]]:
@@ -303,12 +337,21 @@ def check_top(raw, sections: Dict[str, int],
     fatal: List[str] = []
     warnings: List[str] = []
 
+    # comb-rule 1 puts c6 / c12 in [ atomtypes ] and [ nonbond_params ];
+    # they are converted to sigma / epsilon exactly (top_adapter). Only a pair
+    # with no such form -- purely repulsive c6 = 0 < c12, or a negative
+    # coefficient -- would be written wrong, and only the types the system
+    # uses count (a force-field file lists every type it has).
     if getattr(raw, "comb_rule", 2) == 1:
-        fatal.append(
-            "[ defaults ] declares comb-rule 1, so the last two [ atomtypes ] "
-            "columns are c6 and c12 -- gro2udf reads them as sigma and epsilon. "
-            "Every LJ parameter would be wrong; for Martini they are 0.0, "
-            "which also makes Interaction_Site_Type[].Range come out as 0")
+        bad = _unwritable_c6c12(raw)
+        if bad:
+            fatal.append(
+                "comb-rule 1: {} LJ entr{} with no sigma/epsilon form (c6 = 0 "
+                "with c12 > 0, or a negative coefficient), e.g. {}. COGNAC's "
+                "Lennard_Jones takes sigma and epsilon only, so such a pair "
+                "would be written with no LJ at all".format(
+                    len(bad), "y" if len(bad) == 1 else "ies",
+                    ", ".join(bad[:3])))
 
     for name, count in sorted(sections.items()):
         if not count:
@@ -374,21 +417,20 @@ def check_top(raw, sections: Dict[str, int],
                     "/".join(str(f) for f in sorted(supported)),
                     ": " + note if note else ""))
 
-    # A dihedral with an unsupported funct never reaches the exporter, so no
-    # wrong number is written -- but the line is misread as a reference to a
-    # torsion type that does not exist, so the term is lost.
+    # A dihedral with an unsupported funct is skipped by the parser, so no
+    # wrong number is written -- the term is simply not in the UDF.
     found_dihedral = (dihedral_functs if dihedral_functs is not None
                       else _functs(list(raw.torsiontypes)
                                    + list(raw.torsion_types_from_mol), 4))
     for funct in found_dihedral:
         if funct not in SUPPORTED_TORSION_FUNCTS:
+            why = _DIHEDRAL_DROP_REASON.get(
+                funct, "COGNAC has no torsion form this reader maps it to")
             warnings.append(
-                "dihedral funct {} is dropped (only funct {} are written); "
-                "the line is read as a reference to torsion type {}, which "
-                "does not exist".format(
-                    funct, "/".join(str(f)
-                                    for f in sorted(SUPPORTED_TORSION_FUNCTS)),
-                    funct))
+                "dihedral funct {} is dropped: {} (only funct {} are "
+                "written)".format(
+                    funct, why,
+                    "/".join(str(f) for f in sorted(SUPPORTED_TORSION_FUNCTS))))
 
     return fatal, warnings
 

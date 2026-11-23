@@ -72,6 +72,39 @@ def mass_to_element(mass: float) -> str:
 
 
 # ---------------------------------------------------------------------------
+# comb-rule 1: c6 / c12 -> sigma / epsilon
+# ---------------------------------------------------------------------------
+
+def lj_c6c12_writable(c6: float, c12: float) -> bool:
+    """True when ``(c6, c12)`` can be written as a Lennard-Jones sigma/epsilon.
+
+    Both positive is an ordinary LJ; both zero is "no LJ" (what Martini puts
+    in ``[ atomtypes ]``). Anything else -- a purely repulsive ``c6 = 0,
+    c12 > 0``, or a negative coefficient -- has no sigma/epsilon form.
+    """
+    return (c6 == 0.0 and c12 == 0.0) or (c6 > 0.0 and c12 > 0.0)
+
+
+def lj_c6c12_to_sigma_epsilon(c6: float, c12: float) -> Tuple[float, float]:
+    """``V = c12/r^12 - c6/r^6`` written as ``4 eps [(s/r)^12 - (s/r)^6]``.
+
+    ``sigma = (c12/c6)^(1/6)`` [nm], ``epsilon = c6^2 / (4 c12)`` [kJ/mol];
+    the conversion is exact. ``c6 = c12 = 0`` gives ``(0.0, 0.0)``, which the
+    exporter reads as "no LJ for this pair". Raises :class:`ValueError` for a
+    pair :func:`lj_c6c12_writable` refuses.
+    """
+    c6 = float(c6)
+    c12 = float(c12)
+    if c6 == 0.0 and c12 == 0.0:
+        return 0.0, 0.0
+    if not lj_c6c12_writable(c6, c12):
+        raise ValueError(
+            "c6 = {!r}, c12 = {!r} has no Lennard-Jones sigma/epsilon form"
+            .format(c6, c12))
+    return (c12 / c6) ** (1.0 / 6.0), c6 * c6 / (4.0 * c12)
+
+
+# ---------------------------------------------------------------------------
 # Type-level data (global potential definitions)
 # ---------------------------------------------------------------------------
 
@@ -239,7 +272,10 @@ class TopModel:
     """
 
     # --- force-field defaults ---
-    comb_rule: int          # 2=Lorentz-Berthelot, 3=geometric (OPLS)
+    #: 2 = Lorentz-Berthelot, 3 = geometric (OPLS). 1 (c6/c12 in the .top)
+    #: arrives here already converted to sigma/epsilon, and its geometric
+    #: mean of c6 and c12 is the geometric mean of sigma and of epsilon.
+    comb_rule: int
     fudge_lj: float
     fudge_qq: float
 
@@ -276,7 +312,7 @@ class TopModel:
     #: Energy output interval, steps  (from mdp: nstenergy)
     nstenergy: int = 0
     #: ``[ nonbond_params ]``: ``{(type1, type2): (sigma, epsilon)}`` with the
-    #: names sorted. An explicit pair wins over the combination rule, which is
+    #: names sorted (converted from c6/c12 when the .top uses comb-rule 1). An explicit pair wins over the combination rule, which is
     #: the only way a coarse-grained field's LJ survives: it keeps every pair
     #: here and leaves ``[ atomtypes ]`` at zero.
     nonbond_params: Dict = field(default_factory=dict)
