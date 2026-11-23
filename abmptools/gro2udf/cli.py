@@ -123,7 +123,10 @@ def _from_top_parser():
                              "through `gmx trjconv -pbc nojump` first**, so a "
                              "raw trajectory gives whole molecules without "
                              "being asked -- which is the one thing here that "
-                             "needs gmx. See --skip-nojump.")
+                             "needs gmx. The prepared copy, "
+                             "<stem>_nojump<ext>, is written next to the "
+                             "output UDF, never beside the input. See "
+                             "--skip-nojump.")
     parser.add_argument("--energy", dest="energy_path", default=None,
                         help="Path to an .xvg file (e.g. output of `gmx "
                              "energy`). Each frame's row is written to the "
@@ -252,9 +255,10 @@ def _from_top_parser():
     parser.add_argument("--allow-unsupported", dest="allow_unsupported",
                         action="store_true",
                         help="Convert even when the .top contains terms "
-                             "gro2udf writes incorrectly (comb-rule 1, "
-                             "[ nonbond_params ], [ constraints ], non-"
-                             "harmonic bond/angle functs). Without this the "
+                             "gro2udf writes incorrectly ([ constraints ] "
+                             "without --constraints-as-bonds, bond/angle "
+                             "functs it does not map, comb-rule 1 pairs with no "
+                             "sigma/epsilon form). Without this the "
                              "conversion stops instead of reporting success "
                              "and writing a UDF that is quietly wrong. Terms "
                              "that are merely dropped always warn and never "
@@ -376,10 +380,17 @@ def _run_from_top(argv: list) -> None:
         # .gro へ退避する。 ここでは位置引数の .gro が必ずあるので、
         # 利用者が別途用意する必要はない。
         fallback = gro_path if args.tpr_path else None
+        # 書き出し先は UDF の隣。 軌跡の隣に置くと、 入力側 (共有の
+        # データ置き場など、 書いてほしくない場所) に <stem>_nojump.xtc
+        # ができる。 実際にそうなった。
+        stem, ext = os.path.splitext(os.path.basename(trajectory_path))
+        nojump_out = os.path.join(
+            os.path.dirname(os.path.abspath(out_path)),
+            "{}_nojump{}".format(stem, ext))
         try:
             trajectory_path, used = nojump_with_fallback(
                 trajectory=trajectory_path, reference=reference,
-                fallback=fallback, gmx=args.gmx,
+                fallback=fallback, output=nojump_out, gmx=args.gmx,
             )
         except FileNotFoundError as exc:
             # gmx が無い機。 既定で走るようになった段なので、**何を止めれば
@@ -397,11 +408,12 @@ def _run_from_top(argv: list) -> None:
                 .format(exc)) from exc
         trajectory_path = str(trajectory_path)
         if used is not None:
-            print("Prepared (-pbc nojump): {}\n"
+            print("Prepared (-pbc nojump): {} (next to the output UDF)\n"
                   "  reference: {} (this gmx could not read {})"
                   .format(trajectory_path, used, args.tpr_path))
         else:
-            print("Prepared (-pbc nojump): {}\n  reference: {}"
+            print("Prepared (-pbc nojump): {} (next to the output UDF)\n"
+                  "  reference: {}"
                   .format(trajectory_path, reference))
 
     if args.edr_path:

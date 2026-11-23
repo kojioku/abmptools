@@ -135,6 +135,8 @@ abmptools/abmptools/gro2udf/
 `[ nonbond_params ]` にあり `[ atomtypes ]` は `c6 = c12 = 0` なので、
 **`Pair_Interaction` が 0 本の UDF が無警告で生成されていた**
 （`Interaction_Site_Type[].Range` は `sigma * 1.5` なのでこれも 0 になる）。
+いまは `[ nonbond_params ]` も comb-rule 1 (`c6`/`c12`) も読む
+（下の「comb-rule 1 (`c6`/`c12`) の読み方」）。下の表は、それでも残る項目である。
 
 重大度は 2 つに分かれる。**復旧可能性が違うため**である。
 
@@ -147,27 +149,49 @@ abmptools/abmptools/gro2udf/
 
 | 検出 | 失われるもの |
 |---|---|
-| `[ defaults ]` comb-rule 1 | `[ atomtypes ]` 末尾 2 列は `c6`/`c12` だが σ/ε として読まれる。全 LJ が誤り |
-| `[ nonbond_params ]` に行がある | 明示された非結合ペア全部。Martini はここに全 LJ を置く |
+| comb-rule 1 で、σ/ε の形を持たない組 | `c6 = 0 < c12` (斥力だけ) や負の係数。COGNAC の `Lennard_Jones` は σ と ε しか取らない。**系が使う型の組だけ**を見る |
+| `[ nonbond_params ]` の funct ≠ 1 | LJ 以外の関数形。funct 1 (LJ) の行は読む |
 | `[ constraints ]` に行がある | 拘束結合。力の定数を持たないので、原子が何にも繋がらなくなる。**`--constraints-as-bonds` で結合として読める** (下記) |
 | bond funct ≠ 1 | funct に関わらず COGNAC `Harmonic` として書かれる |
-| angle funct ≠ 1 | funct に関わらず COGNAC `Theta` として書かれる。Martini の G96 角度 (funct 2) は**力の定数の単位すら違う** (kJ/mol vs kJ/mol/rad²) |
+| angle funct が 1 / 2 / 10 以外 | COGNAC `Theta` として書かれる。funct 2 (G96) は `Cosine`、funct 10 (ReB) は表で書く |
 
 **warning**
 
 `[ pairtypes ]` / `[ settles ]` / `[ exclusions ]` / `[ virtual_sites* ]` /
 `[ dummies* ]` / `[ cmaptypes ]` / `[ cmap ]`、および dihedral の funct が
-1 / 3 / 4 / 9 以外の場合。
+1 / 3 / 4 / 9 以外の場合。dihedral の行は読み飛ばされ、UDF に入らない。
+Martini の調和 improper (funct 2) は **COGNAC に調和 improper が無いので落ちる**
+（`dihedral funct 2 is dropped: it is a harmonic improper ..., and COGNAC has no
+harmonic improper`）。以前はこの行が存在しないポテンシャル `torsion-2` を指す
+torsion として書かれ、直前の funct 1 の二面角も 1 本取りこぼしていた。
 
 `--allow-unsupported` を付けると fatal も警告に落として変換する。
 
 ```bash
-python -m abmptools.gro2udf --from-top martini.top conf.gro --out out.udf
+python -m abmptools.gro2udf --from-top ring.top conf.gro --out out.udf
 # UnsupportedTopFeatureError: this .top uses features gro2udf writes incorrectly:
-#   - [ defaults ] declares comb-rule 1, ...
-#   - [ nonbond_params ] has 10 entries but is not read; ...
-#   - angle funct 2 is written as COGNAC Theta regardless ...
+#   - [ constraints ] has 6 entries but is not read; this drops constrained bonds. ...
 ```
+
+#### comb-rule 1 (`c6`/`c12`) の読み方
+
+Martini 2 は `[ defaults ]` が comb-rule 1 で、`[ atomtypes ]` と
+`[ nonbond_params ]` の末尾 2 列が `c6`, `c12` である。これを COGNAC の
+`Lennard_Jones.sigma` / `epsilon` に**厳密に**換算して書く。
+
+- `sigma = (c12/c6)^(1/6)`、`epsilon = c6² / (4 c12)`。`c6 = c12 = 0` は「その組に LJ なし」
+  （`Pair_Interaction` を書かない）
+- `[ nonbond_params ]` の組が組み合わせ則より優先される (comb-rule 2/3 と同じ)
+- `[ nonbond_params ]` に無い組は GROMACS の comb-rule 1 と同じく `c6`・`c12` の幾何平均。
+  これは σ・ε それぞれの幾何平均と同じなので、comb-rule 3 と同じ式で書く
+- `Interaction_Site_Type[].Range` は自分自身の組の σ から (× 1.5)
+- 換算できない組 (`c6 = 0 < c12`、負の係数) が**系の使う型に**あれば fatal で止まる
+- comb-rule 2 / 3 の `.top` は何も変わらない (全原子の sample で UDF が byte 一致)
+
+実例: Martini 2 の小さな系 (4 型、`[ nonbond_params ]` 10 組) を変換すると、10 組すべてで
+UDF の σ/ε が `.top` のコメント (`sigma=0.430 eps=3.3750` など) と一致した
+（式との相対差 2e-14）。`.top` の `c6`/`c12` を 3〜5 桁に丸めて書いた力場では、
+換算した σ が 0.47 から 1e-4 nm 程度ずれる。これは `.top` の丸めで、換算の誤差ではない。
 
 #### `[ constraints ]` を結合として読む（`--constraints-as-bonds`）
 
@@ -587,6 +611,10 @@ UDF を得られるようにする**ためです。周期境界をまたいだ�
 - フラグが `--skip-nojump` (**動作だけ**を述べる) なのは、**nojump 済みでなくても
   意図して飛ばすこと**があるためです —— gmx が無い、別の後処理で通す、
   割れたままの座標を見たい
+- **書き出し先は出力 UDF と同じフォルダ** (`<軌跡の名前>_nojump<拡張子>`)。
+  入力の軌跡の隣には書かない (共有のデータ置き場など、書き込むべきでない場所に
+  ファイルができていた)。場所は `Prepared (-pbc nojump): <パス> (next to the
+  output UDF)` の行に出る
 - 参照構造は `--tpr` があればそれ、無ければ位置引数の `.gro`。`-pbc nojump` は
   結合情報を読まないので `.gro` で成立します。古い gmx が新しい `.tpr` を
   読めないとき (tpx の版違い) は `.gro` に退避して、そう表示します
@@ -1209,7 +1237,7 @@ and each of them used to be written as something else without a message.
 
 | What | Where it is | What is written now |
 |---|---|---|
-| Every LJ parameter | `[ nonbond_params ]` (`[ atomtypes ]` is all zeros) | one `Pair_Interaction` per pair that occurs in the system |
+| Every LJ parameter | `[ nonbond_params ]` (`[ atomtypes ]` is all zeros); c6/c12 under comb-rule 1 (Martini 2) | one `Pair_Interaction` per pair that occurs in the system, c6/c12 converted exactly to sigma/epsilon |
 | Angles | funct 2, the GROMOS-96 cosine | `Cosine`, which is the same function |
 | Exclusions | `nrexcl` (1, not 3) | `Non_Bonding_1_3` / `1_4` from `nrexcl` and `[ pairs ]` |
 | Permittivity | `epsilon_r` (15, not 1) | folded into the charges (see below) |

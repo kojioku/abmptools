@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+### Added — gro2udf: comb-rule 1 (`c6`/`c12`) の `.top` を読む (Martini 2)
+
+- `[ defaults ]` が comb-rule 1 の `.top` は、`[ atomtypes ]` と `[ nonbond_params ]` の末尾 2 列が
+  `c6`, `c12` である。これまでは σ/ε として読んでしまうので guard が止めていた。いまは
+  `sigma = (c12/c6)^(1/6)`、`epsilon = c6² / (4 c12)` で厳密に換算して `Pair_Interaction` に書く
+  (`c6 = c12 = 0` は「LJ なし」)。`[ nonbond_params ]` に無い組は GROMACS と同じく `c6`・`c12` の
+  幾何平均 (= σ・ε それぞれの幾何平均)
+- guard は comb-rule 1 を止めなくなった。止めるのは、系が使う型に σ/ε の形を持たない組
+  (`c6 = 0 < c12`、負の係数) があるときだけ。`[ constraints ]` の扱い (`--constraints-as-bonds`
+  が無ければ止める) は変えていない
+- comb-rule 2 / 3 の出力は変わらない (全原子の sample で UDF が byte 一致)
+- 確かめたこと: Martini 2 の系 2 つ (10 組・21 組) で UDF の σ/ε を `.top` の `c6`/`c12` からの式と照合し、
+  相対差 2e-14 以下。前者は `.top` のコメントの σ/ε (`sigma=0.430 eps=3.3750` など) とも一致
+
+### Fixed — gro2udf: 調和 improper (dihedral funct 2) が存在しないポテンシャルを指していた
+
+- funct 2 の行 (`ai aj ak al 2 xi0 k`) は「型番号 2 への参照」として読まれ、UDF に
+  `torsion-2` という定義の無いポテンシャルを指す torsion として書かれていた。警告は「落とす」と
+  言っていたのに、実際は落ちていなかった。いまは読み飛ばし、警告も
+  「COGNAC に調和 improper が無いので落とす」と理由を言う
+- funct 1 / 4 / 9 の二面角の直後に別の形の行 (funct 2 の improper、funct 3) が続くと、
+  直前の二面角が 1 本消えていた (次の行を見るまで保留する作りで、形の違う行が来たときに
+  書き出していなかった)。Martini 3 の蛋白質はこの並びになる
+
+### Fixed — gro2udf: `--trajectory` の nojump 済み軌跡を入力の隣に書いていた
+
+- `gmx trjconv -pbc nojump` の出力 `<軌跡>_nojump<拡張子>` を入力の軌跡の隣に書いていたので、
+  出力先を別に指定しても、共有のデータ置き場など書き込むべきでない場所にファイルができた。
+  いまは出力 UDF と同じフォルダに書き、`Prepared (-pbc nojump): <パス> (next to the output UDF)`
+  と場所を出す。`--skip-nojump` はそのまま
+
 ## [2.20.1] - 2026-11-17
 
 ### Fixed — amorphous: Windows で AM1-BCC の電荷付けが antechamber を起動できず止まっていた
