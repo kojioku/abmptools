@@ -114,7 +114,10 @@ class TestCoarseGrainedIsCarried:
     - ``[ nonbond_params ]``: 読んで ``Pair_Interaction`` に入れる
     - 角度 funct 2 (GROMOS-96): COGNAC の ``Cosine`` が同じ式
 
-    残る comb-rule 1 (c6/c12) は、まだ読めないので fatal のまま。
+    - comb-rule 1 (c6/c12): sigma/epsilon に厳密に換算して書く
+
+    comb-rule 1 で止めるのは、sigma/epsilon の形を持たない組
+    (c6 = 0 < c12 の斥力だけ、負の係数) が使われているときだけ。
     """
 
     @pytest.fixture
@@ -126,12 +129,30 @@ class TestCoarseGrainedIsCarried:
         assert raw.nonbond_params           # 読めている
         assert raw.sections["nonbond_params"] == 0
 
-    def test_only_the_comb_rule_is_left(self, raw):
+    def test_nothing_is_left(self, raw):
+        """comb-rule 1 + [ nonbond_params ] + G96 角度の Martini 2 が通ること。"""
         fatal, _ = check_top(raw, raw.sections)
-        joined = "\n".join(fatal)
-        assert "comb-rule 1" in joined
-        assert "[ nonbond_params ]" not in joined
-        assert "angle funct 2" not in joined
+        assert fatal == [], fatal
+
+    def test_a_repulsive_only_pair_is_still_fatal(self, tmp_path):
+        """c6 = 0, c12 > 0 は sigma/epsilon で書けない。黙って LJ なしにしない。"""
+        text = MARTINI_TOP.replace(
+            "  EO  EO  1 6.44779031E-02 4.07588234E-04",
+            "  EO  EO  1 0.0 4.07588234E-04")
+        raw = TopParser().parse(_write(tmp_path, "rep.top", text))
+        fatal, _ = check_top(raw, raw.sections)
+        assert len(fatal) == 1, fatal
+        assert "comb-rule 1" in fatal[0]
+        assert "EO EO" in fatal[0]
+
+    def test_an_unused_type_does_not_stop_it(self, tmp_path):
+        """力場ファイルは使わない型も並べる。使う型だけを見ること (P4 は未使用)。"""
+        text = MARTINI_TOP.replace(
+            "  P4  P4  1 2.15584307E-01 2.32382966E-03",
+            "  P4  P4  1 0.0 2.32382966E-03")
+        raw = TopParser().parse(_write(tmp_path, "unused.top", text))
+        fatal, _ = check_top(raw, raw.sections)
+        assert fatal == [], fatal
 
     def test_a_sigma_epsilon_coarse_top_passes(self, tmp_path):
         """comb-rule 2 (sigma/epsilon) なら、止めるものが無いこと。"""

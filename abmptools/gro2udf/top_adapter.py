@@ -14,8 +14,9 @@ Responsibilities:
 """
 from __future__ import annotations
 
+import logging
 import math
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from .gro_parser import GROParser
 from .mdp_parser import MdpParams, load_mdp
@@ -34,9 +35,52 @@ from .top_model import (
     MolTorsionSpec,
     TopModel,
     TorsionTypeSpec,
+    lj_c6c12_to_sigma_epsilon,
+    lj_c6c12_writable,
     mass_to_element,
 )
 from .top_parser import TopRawData, get_bond_name, get_angle_name, get_torsion_name
+
+logger = logging.getLogger(__name__)
+
+
+def _lj_as_sigma_epsilon(raw: TopRawData) -> Tuple[List, Dict]:
+    """``[ atomtypes ]`` LJ and ``[ nonbond_params ]`` as sigma/epsilon.
+
+    With comb-rule 2 or 3 the .top already holds sigma/epsilon and nothing is
+    touched. With comb-rule 1 (Martini 2, among others) both sections hold
+    ``c6, c12``; they are converted exactly, so the rest of the exporter --
+    which writes COGNAC's ``Lennard_Jones.sigma / epsilon`` -- needs no
+    second code path. Returns ``(atomtypes, nonbond_params)`` in the raw
+    layout (``[name, mass, charge, sigma, epsilon]`` and
+    ``{(t1, t2): (sigma, epsilon)}``).
+
+    A pair with no sigma/epsilon form (``c6 = 0`` with ``c12 > 0``, or a
+    negative coefficient) is refused by the guard; it only arrives here
+    under ``--allow-unsupported``, and is then written as "no LJ".
+    """
+    atomtypes = list(raw.atomtypes)
+    nonbond = dict(getattr(raw, "nonbond_params", {}) or {})
+    if raw.comb_rule != 1:
+        return atomtypes, nonbond
+
+    def _conv(c6, c12, what):
+        if not lj_c6c12_writable(c6, c12):
+            logger.warning("%s: c6 = %g, c12 = %g has no sigma/epsilon form; "
+                           "written with no LJ", what, c6, c12)
+            return 0.0, 0.0
+        return lj_c6c12_to_sigma_epsilon(c6, c12)
+
+    out_at = []
+    for at in atomtypes:
+        sigma, epsilon = _conv(at[3], at[4], "atomtype " + at[0])
+        out_at.append([at[0], at[1], at[2], sigma, epsilon])
+    out_nb = {key: _conv(v[0], v[1], "nonbond_params %s %s" % key)
+              for key, v in nonbond.items()}
+    logger.info("comb-rule 1: %d atomtype(s) and %d [ nonbond_params ] "
+                "pair(s) converted from c6/c12 to sigma/epsilon",
+                len(out_at), len(out_nb))
+    return out_at, out_nb
 
 
 def _unique(base: str, used: dict) -> str:
@@ -80,6 +124,9 @@ class TopAdapter:
         mass_dict = self._build_mass_dict(raw)
 
         # --- atom type specs ---
+        # comb-rule 1 holds c6/c12 in both LJ sections; from here on
+        # everything is sigma/epsilon.
+        lj_atomtypes, lj_nonbond = _lj_as_sigma_epsilon(raw)
         atom_type_specs = [
             AtomTypeSpec(
                 name=at[0],
@@ -87,7 +134,7 @@ class TopAdapter:
                 sigma=at[3],
                 epsilon=at[4],
             )
-            for at in raw.atomtypes
+            for at in lj_atomtypes
         ]
 
         # --- bond / angle / torsion type specs (from inline mol params) ---
@@ -138,7 +185,7 @@ class TopAdapter:
 
         return TopModel(
             comb_rule=raw.comb_rule,
-            nonbond_params=getattr(raw, "nonbond_params", {}) or {},
+            nonbond_params=lj_nonbond,
             vdw_cutoff=vdw_cutoff,
             nrexcl={k: v for k, v in (getattr(raw, "nrexcl", {}) or {}).items()
                     if k in set(raw.mol_instance_list)},

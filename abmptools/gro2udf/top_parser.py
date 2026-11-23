@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from ..core.top_atomtypes import fold_atomtypes
-from .guard import scan_dihedral_functs, scan_sections
+from .guard import SUPPORTED_TORSION_FUNCTS, scan_dihedral_functs, scan_sections
 
 logger = logging.getLogger(__name__)
 
@@ -943,6 +943,22 @@ class TopParser:
                     anglelist_mol.append([a1, a2, a3, ptype])
 
             elif flg5:
+                if len(stmp) != 8 and len(params) > 0:
+                    # An Amber-type line is held back until the next line
+                    # shows whether it continues (multi-term). Any other line
+                    # ends it, so write it now: otherwise the last proper
+                    # before a cosine-polynomial or improper line is lost
+                    # (Martini 3 proteins put the funct 2 impropers right
+                    # after their funct 1 dihedrals).
+                    imp = is_improper([atom1, atom2, atom3, atom4],
+                                      bondlist_mol)
+                    tidx = self._put_torsion_type(
+                        atom1, atom2, atom3, atom4, funct, imp, params,
+                        atomlist_mol, torsiontypes_map,
+                        torsion_types_from_mol)
+                    torsionlist_mol.append([atom1, atom2, atom3, atom4,
+                                            tidx, funct, imp, len(params)])
+                    params = []
                 if len(stmp) == 8:
                     # Amber-type: ai aj ak al funct phase k mult
                     t1 = int(stmp[0])
@@ -994,6 +1010,13 @@ class TopParser:
                     atom3 = int(stmp[2])
                     atom4 = int(stmp[3])
                     ptype = int(stmp[4])
+                    if ptype not in SUPPORTED_TORSION_FUNCTS:
+                        # Column 5 is the funct. A funct no COGNAC form takes
+                        # (2, the harmonic improper, with its inline xi0 k)
+                        # used to land here and be written as a torsion
+                        # pointing at "torsion-2", a potential that does not
+                        # exist. Drop it; the guard says so.
+                        continue
                     torsionlist_mol.append([atom1, atom2, atom3, atom4, ptype])
 
             elif flg_con:
