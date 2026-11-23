@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.21.0] - 2026-11-23
+
 ### Added — gro2udf: comb-rule 1 (`c6`/`c12`) の `.top` を読む (Martini 2)
 
 - `[ defaults ]` が comb-rule 1 の `.top` は、`[ atomtypes ]` と `[ nonbond_params ]` の末尾 2 列が
