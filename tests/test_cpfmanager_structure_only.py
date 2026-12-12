@@ -1,4 +1,4 @@
-"""CPF の原子とフラグメントの節だけを読む (structure_only)、Ver.4.2 (古い出力) を断ること、切断の無い系。
+"""CPF の原子とフラグメントの節だけを読む (structure_only)、Ver.4.2 は構造の部分だけ、切断の無い系。
 
 ABINIT-MP の CAFI の 1 段目 (CPFVER=4.2) と、分子ごとのフラグメント (切断なし) の rev23.1 は、
 2026-12-12 まで読めなかった (4.2 は Unknown CPF version で止まり、切断なしは結合の行を探して
@@ -45,10 +45,21 @@ def _parse(tmp_path, text, name):
     return CPFManager().parse(str(p), structure_only=True)
 
 
-def test_ver42_is_refused_with_the_reason(tmp_path):
-    """4.2 は古い出力で、ダイマーの行の並びが違う。読めるふりをせず、理由を言って止める (SystemExit でなく例外)。"""
-    with pytest.raises(CPFVersionError, match="CPF 4.2"):
-        _parse(tmp_path, ATOMS_42, "w2_42.cpf")
+def test_ver42_reads_the_structure_only(tmp_path):
+    """4.2 (CAFI の 1 段目など) は、原子・フラグメント・切断までは 4.201 と同じ並び。structure_only で読める。"""
+    c = _parse(tmp_path, ATOMS_42, "w2_42.cpf")
+    assert c.cpfver == 4.2 and len(c.atominfo) == 6
+    assert list(c.atominfo["fragids"]) == [1, 1, 1, 2, 2, 2]
+    assert c.atominfo["xcoords"].iloc[3] == 2.0
+    assert c.fraginfo["connects"] == []
+
+
+def test_ver42_full_parse_stops_with_the_reason(tmp_path):
+    """IFIE・PIEDA の節は並びが違う (PIEDA の項も無い)。全部の parse は理由を言って止める (SystemExit でなく例外)。"""
+    p = tmp_path / "w2_42.cpf"
+    p.write_text(ATOMS_42)
+    with pytest.raises(CPFVersionError, match="構造の部分"):
+        CPFManager().parse(str(p))
 
 
 def test_no_bond_detached_fragments_do_not_read_the_next_section_as_bonds(tmp_path):

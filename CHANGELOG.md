@@ -2,10 +2,11 @@
 
 ## [Unreleased]
 
-### Fixed — CPFManager: 切断の無い系と、Ver.4.2 の断り方
+### Fixed — CPFManager: 切断の無い系と、Ver.4.2 の構造の部分
 
-- `CPF Ver.4.2` (古い出力) は `CPFVersionError` (日本語の理由つき) で止める。ダイマーの行の並びが 4.201 と違い、
-  PIEDA の項も無いため、読めるふりをしない (今までは `Unknown CPF version` の SystemExit)
+- `CPF Ver.4.2` (CAFI の 1 段目など。今の ABINIT-MP も後方互換で書く) は、`parse(path, structure_only=True)` で
+  原子・フラグメント・切断まで読む。全部の parse (IFIE・PIEDA) は `CPFVersionError` (日本語の理由つき) で止める
+  (ダイマーの行の並びが 4.201 と違い、PIEDA の項も無い。今までは見出しで `Unknown CPF version` の SystemExit)
 - 切断が 1 つも無い系 (分子ごとのフラグメント) で、結合の行を探して次の節 (フラグメント間の距離) を整数で読み、
   `ValueError` で止まっていたのを直した (rev10・rev23.1 の FILM の cpf など)
 - `parse(path, structure_only=True)`: 原子とフラグメントの節だけを読む (座標と分割だけ要る読み手向け。

@@ -51,7 +51,7 @@ class CPFManager:
         Args:
             filepath: CPFファイルのパス（.gz圧縮にも対応）。
             structure_only: 原子とフラグメントの節だけを読む (atominfo・fraginfo・cpfver を埋める)。
-                座標と分割だけ要る読み手向け。IFIE・PIEDA の節を読まないので速い
+                座標と分割だけ要る読み手向け。IFIE・PIEDA の節を読まないので速い。CPF 4.2 はこちらでだけ読める
 
         Returns:
             解析済みのCPFManagerインスタンス。
@@ -80,6 +80,10 @@ class CPFManager:
                 self.atominfo = pd.DataFrame(atominfo)
                 self.fraginfo = fraginfo
                 return self
+            if cpfver == 4.2:
+                raise CPFVersionError(
+                    'CPF 4.2 は構造の部分 (原子・フラグメント・切断) だけ読めます: parse(path, structure_only=True)。'
+                    'IFIE・PIEDA は rev10 / rev23 の CPF を使ってください (%s)' % filepath)
             # Read fragment distance data
             diminfo, dimaccept = self.read_dimdist(file, nfrag, tgtfrag)
             # Read dipole data
@@ -197,11 +201,10 @@ class CPFManager:
         elif header[0:13] == 'CPF Ver.4.201':
             cpfver = 4.201
         elif header.split()[:2] == ['CPF', 'Ver.4.2']:
-            # CPFVER=4.2 は古い出力 (CAFI の 1 段目の手引きの指定など)。ダイマーの行の並びが 4.201 と違い、
-            # PIEDA の項も無い。読めるふりをせず、理由を言って止める (2026-12-13)
-            raise CPFVersionError(
-                'CPF 4.2 (古い出力) は読めません: %s。構造だけなら PDB を、IFIE・PIEDA なら '
-                'rev10 / rev23 の CPF (今の ABINIT-MP の既定) を使ってください' % header)
+            # CPFVER=4.2 (CAFI の 1 段目など。今の ABINIT-MP も後方互換で書く)。原子・フラグメントの節の並びは
+            # 4.201 と同じなので、structure_only でだけ読む。後ろの節 (ダイマーの行) は 4.201 と並びが違い、
+            # PIEDA の項も無いので、全部の parse は parse() の中で CPFVersionError にする (2026-12-13)
+            cpfver = 4.2
         else:
             logger.error('Unknown CPF version.')
             sys.exit()
@@ -229,6 +232,10 @@ class CPFManager:
                            "MP3", "SCS-MP3(MP2.5)", "HF-BSSE", "MP2-BSSE",
                            "SCS-MP2-BSSE", "MP3-BSSE", "SCS-MP3-BSSE",
                            "SOLV-ES", "SOLV-NP", "EX", "CT", "DQ"]
+
+        if cpfver == 4.2:
+            # structure_only でしか読まない (ダイマーの節は読まない)。labels の形をそろえるためだけの名前
+            dimer_label = ["NR", "HF"]
 
         if cpfver == 4.201:
             dimer_label = ["NR", "HF", "ES", "MP2", "SCS-MP2(Grimme)",
@@ -302,7 +309,7 @@ class CPFManager:
                     lend = lstart + 20
                     atominfo[chg].append(float(atom_data[lstart:lend].strip()))
 
-            elif cpfver in [10, 7.001, 4.201]:
+            elif cpfver in [10, 7.001, 4.201, 4.2]:
                 if tgtfrag != 0 and \
                         int(atom_data[23:27].strip()) not in tgtfrag:
                     continue
@@ -408,7 +415,7 @@ class CPFManager:
         if cpfver == 23 and nf > 10:
             nline = math.ceil(nf/10)
             # print('n_line', nline)
-        if cpfver in [4.201, 7.001, 10] and nf > 16:
+        if cpfver in [4.201, 4.2, 7.001, 10] and nf > 16:
             nline = math.ceil(nf/16)
 
         count = 0
