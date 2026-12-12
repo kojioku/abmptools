@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-13
+
 ### Fixed — CPFManager: 切断の無い系と、Ver.4.2 の構造の部分
 
 - `CPF Ver.4.2` (CAFI の 1 段目など。今の ABINIT-MP も後方互換で書く) は、`parse(path, structure_only=True)` で
