@@ -1,10 +1,12 @@
-"""CPF の原子とフラグメントの節だけを読む (structure_only)、Ver.4.2 の見出し、切断の無い系。
+"""CPF の原子とフラグメントの節だけを読む (structure_only)、Ver.4.2 (古い出力) を断ること、切断の無い系。
 
 ABINIT-MP の CAFI の 1 段目 (CPFVER=4.2) と、分子ごとのフラグメント (切断なし) の rev23.1 は、
 2026-12-12 まで読めなかった (4.2 は Unknown CPF version で止まり、切断なしは結合の行を探して
 次の節の距離を整数で読んでいた)。中身は自前の小さい系 (水 2 分子)。
 """
-from abmptools.cpfmanager import CPFManager
+import pytest
+
+from abmptools.cpfmanager import CPFManager, CPFVersionError
 
 ATOMS_42 = """CPF Ver.4.2 
     6    2
@@ -43,11 +45,10 @@ def _parse(tmp_path, text, name):
     return CPFManager().parse(str(p), structure_only=True)
 
 
-def test_ver42_header_is_read(tmp_path):
-    c = _parse(tmp_path, ATOMS_42, "w2_42.cpf")
-    assert len(c.atominfo) == 6
-    assert list(c.atominfo["fragids"]) == [1, 1, 1, 2, 2, 2]
-    assert c.atominfo["xcoords"].iloc[3] == 2.0
+def test_ver42_is_refused_with_the_reason(tmp_path):
+    """4.2 は古い出力で、ダイマーの行の並びが違う。読めるふりをせず、理由を言って止める (SystemExit でなく例外)。"""
+    with pytest.raises(CPFVersionError, match="CPF 4.2"):
+        _parse(tmp_path, ATOMS_42, "w2_42.cpf")
 
 
 def test_no_bond_detached_fragments_do_not_read_the_next_section_as_bonds(tmp_path):

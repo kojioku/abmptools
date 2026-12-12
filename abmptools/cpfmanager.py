@@ -20,6 +20,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+class CPFVersionError(ValueError):
+    """読めない版の CPF (理由は日本語で、そのまま利用者に見せられる)。"""
+
+
 class CPFManager:
     """CPFファイルの読み書きを行うマネージャクラス。
 
@@ -47,7 +51,7 @@ class CPFManager:
         Args:
             filepath: CPFファイルのパス（.gz圧縮にも対応）。
             structure_only: 原子とフラグメントの節だけを読む (atominfo・fraginfo・cpfver を埋める)。
-                座標と分割だけ要る読み手向け。後ろの節の並びが版で違う CPF (Ver.4.2 など) も読める
+                座標と分割だけ要る読み手向け。IFIE・PIEDA の節を読まないので速い
 
         Returns:
             解析済みのCPFManagerインスタンス。
@@ -193,8 +197,11 @@ class CPFManager:
         elif header[0:13] == 'CPF Ver.4.201':
             cpfver = 4.201
         elif header.split()[:2] == ['CPF', 'Ver.4.2']:
-            # ABINIT-MP の CAFI の 1 段目 (CPFVER=4.2) が書く。並びは 4.201 と同じ
-            cpfver = 4.201
+            # CPFVER=4.2 は古い出力 (CAFI の 1 段目の手引きの指定など)。ダイマーの行の並びが 4.201 と違い、
+            # PIEDA の項も無い。読めるふりをせず、理由を言って止める (2026-12-13)
+            raise CPFVersionError(
+                'CPF 4.2 (古い出力) は読めません: %s。構造だけなら PDB を、IFIE・PIEDA なら '
+                'rev10 / rev23 の CPF (今の ABINIT-MP の既定) を使ってください' % header)
         else:
             logger.error('Unknown CPF version.')
             sys.exit()
