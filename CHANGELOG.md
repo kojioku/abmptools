@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — CPFManager: Ver.4.2 の見出しと、切断の無い系
+
+- `CPF Ver.4.2` (ABINIT-MP の CAFI の 1 段目、`CPFVER=4.2`) を `Unknown CPF version` で止めずに読む (並びは 4.201 と同じ)
+- 切断が 1 つも無い系 (分子ごとのフラグメント) で、結合の行を探して次の節 (フラグメント間の距離) を整数で読み、
+  `ValueError` で止まっていたのを直した (rev23.1 の FILM の cpf など)
+- `parse(path, structure_only=True)`: 原子とフラグメントの節だけを読む (座標と分割だけ要る読み手向け。
+  後ろの節の並びが版で違う CPF も読める)
+
 ### Changed — getallmolfrags: 分子の切り分けを union-find で (`anlfmo.connected_molfrags`)
 
 - フラグメントのつながり (IFIE の表で DIST = 0 の組) で分子を分ける処理を、`connected_molfrags(df, nf)` に切り出した。

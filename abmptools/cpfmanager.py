@@ -41,11 +41,13 @@ class CPFManager:
         self.is_difie = False
         return
 
-    def parse(self, filepath: str) -> CPFManager:
+    def parse(self, filepath: str, structure_only: bool = False) -> CPFManager:
         """CPFファイルを解析し、各種データをインスタンス変数に格納する。
 
         Args:
             filepath: CPFファイルのパス（.gz圧縮にも対応）。
+            structure_only: 原子とフラグメントの節だけを読む (atominfo・fraginfo・cpfver を埋める)。
+                座標と分割だけ要る読み手向け。後ろの節の並びが版で違う CPF (Ver.4.2 など) も読める
 
         Returns:
             解析済みのCPFManagerインスタンス。
@@ -68,6 +70,12 @@ class CPFManager:
             atominfo = self.read_atominfo(file, labels, natom, cpfver, tgtfrag)
             # Read fragment data
             fraginfo = self.read_fraginfo(file, nfrag, atominfo, cpfver, tgtfrag)
+            if structure_only:
+                import pandas as pd
+                self.cpfver = cpfver
+                self.atominfo = pd.DataFrame(atominfo)
+                self.fraginfo = fraginfo
+                return self
             # Read fragment distance data
             diminfo, dimaccept = self.read_dimdist(file, nfrag, tgtfrag)
             # Read dipole data
@@ -183,6 +191,9 @@ class CPFManager:
         elif header[0:24] == 'CPF Ver.7.0 (MIZUHO 4.0)':
             cpfver = 7.001
         elif header[0:13] == 'CPF Ver.4.201':
+            cpfver = 4.201
+        elif header.split()[:2] == ['CPF', 'Ver.4.2']:
+            # ABINIT-MP の CAFI の 1 段目 (CPFVER=4.2) が書く。並びは 4.201 と同じ
             cpfver = 4.201
         else:
             logger.error('Unknown CPF version.')
@@ -418,6 +429,10 @@ class CPFManager:
                     lcount = 0
                     fbaas = CPFManager.flatten(fbaas)
                     # print(fbaas)
+                    # 切断が 1 つも無い (分子ごとのフラグメント) と、結合の行は無い。
+                    # 読みに行くと次の節 (フラグメント間の距離) を整数で読んで止まっていた
+                    if sum(int(b) for b in fbaas) == 0:
+                        break
                     continue
 
             # bda-baa atom section
