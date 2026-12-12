@@ -175,6 +175,41 @@ def _lofrag_label(spec) -> str:
     return '_'.join(str(n) for n in nums)
 
 
+def connected_molfrags(df: pd.DataFrame, nf: int) -> list:
+    """フラグメントのつながり (IFIE の表で DIST == 0 の組) で分けた分子。``getallmolfrags`` と同じ答え。
+
+    分子ごとのフラグメント番号 (1 始まり、昇順) の並びを、最小の番号の順に返す。どの組にも現れない
+    フラグメントは 1 つで 1 分子。前の作り (フラグメントごとに表を絞り直す) は、フラグメント数 × 表の行数
+    かかり、大きな系 (膜など) で遅かったので、0 の組を 1 回だけ拾って union-find でまとめる。
+
+    Args:
+        df: IFIE の表 (I, J, DIST の列)
+        nf: フラグメントの数
+
+    Returns:
+        list: 分子ごとのフラグメント番号の並び
+    """
+    parent = list(range(nf + 1))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    zero = df[df['DIST'] == 0.]
+    for i, j in zip(zero['I'].astype(int), zero['J'].astype(int)):
+        if not (1 <= i <= nf and 1 <= j <= nf):
+            continue
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[max(ri, rj)] = min(ri, rj)
+    groups = {}
+    for f in range(1, nf + 1):
+        groups.setdefault(find(f), []).append(f)
+    return [groups[r] for r in sorted(groups)]
+
+
 class anlfmo(pdio):
     """FMO解析クラス。
 
@@ -434,19 +469,8 @@ class anlfmo(pdio):
         Returns:
             list: 分子ごとのフラグメントIDリストのリスト
         """
-        # fragment connect is judged by checking frag-frag distance
-        alfrags = []
-        molfragss = []
-        for i in range(1, nf+1):
-            if i in alfrags:
-                # print(i, 'already')
-                continue
-            molfrags = self.getmolfrags(i, df)
-            molfragss.append(molfrags)
-            for j in molfrags:
-                alfrags.append(j)
-        # print(molfragss)
-        return molfragss
+        # fragment connect is judged by checking frag-frag distance (DIST == 0)
+        return connected_molfrags(df, nf)
 
     def getlognf(self, logname: str, fragmode: str) -> int:
         """ログファイルからフラグメント数を取得する。

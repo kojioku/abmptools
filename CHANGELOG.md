@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed — getallmolfrags: 分子の切り分けを union-find で (`anlfmo.connected_molfrags`)
+
+- フラグメントのつながり (IFIE の表で DIST = 0 の組) で分子を分ける処理を、`connected_molfrags(df, nf)` に切り出した。
+  0 の組を 1 回だけ拾って union-find でまとめるので、フラグメント数 × 表の行数の絞り直しが無くなった
+  (130 フラグメント・8,385 行の表で 0.14 秒 → 0.0003 秒)。`getallmolfrags` はこれを呼ぶ。答えは前と同じ
+  (鎖・枝・環・ひとりのフラグメントと、乱数の 20 系で、前の探し方と突き合わせる試験)
+
 ### Changed — getifiepieda `--fraginmol`: 部位 (局所フラグメントの範囲・複数) と、分子どうしの 1 対 1
 
 - 局所フラグメントの番号に範囲・複数を受ける (`1-3`、`1,2,5`)。分子の中の部位 (脂質の頭部など) をまとめて扱える
