@@ -110,7 +110,7 @@ The primary analysis CLI. Supports multiple modes:
 | Fragment matrix | `--ffmatrix i1-i2 j1-j2` | Full i×j IFIE matrix |
 | Time-fragment matrix | `--tfmatrix i-j k-l` | Time-series fragment interaction matrix |
 | Multi-sample | `--multi i -t start end interval` | Time-series IFIE with parallel reading |
-| In-molecule | `--fraginmol i j MOL k` | Intra-molecular fragment interactions |
+| In-molecule | `--fraginmol i j MOL k` | Local fragments of molecules i vs local fragments of molecules named MOL (or `mol:N` ids); j and k may be ranges/lists |
 
 ### `anlfmo.py` — Advanced FMO Analysis
 

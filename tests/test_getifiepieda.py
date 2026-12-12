@@ -208,9 +208,16 @@ class TestSetupmode:
         )
         assert aobj.anlmode == "fraginmol"
         assert aobj.tgtmolid == 5
-        assert aobj.tgt1_lofrag == 2
+        assert aobj.tgt1_lofrag == [2]          # 局所番号は並び (範囲・複数を受けるため)
         assert aobj.tgt2molname == "WAT"
-        assert aobj.tgt2_lofrag == 1
+        assert aobj.tgt2_lofrag == [1]
+
+    def test_fraginmol_ranges_and_partner_molecule(self, capsys):
+        aobj, _ = self._call_setupmode(
+            dict(input="test.log", fraginmol=["3", "1-3", "mol:7-8", "4,6"])
+        )
+        assert aobj.tgt1_lofrag == [1, 2, 3] and aobj.tgt2_lofrag == [4, 6]
+        assert aobj.tgt2molname is None and aobj.tgt2molid == [7, 8]
 
     def test_fraginmol_mode_string_molid(self, capsys):
         aobj, _ = self._call_setupmode(

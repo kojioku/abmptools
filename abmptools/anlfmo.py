@@ -146,6 +146,35 @@ def pieda_columns_from_header(header: str) -> list[str]:
     return cols
 
 
+def parse_local_frags(spec) -> list:
+    """局所フラグメント番号の指定を並びにする: ``2`` / ``"2"`` / ``"1-3"`` / ``"1-3,5"`` / ``[1, 2]``。"""
+    if isinstance(spec, (list, tuple)):
+        return [int(x) for x in spec]
+    if isinstance(spec, int):
+        return [spec]
+    out = []
+    for part in str(spec).split(','):
+        part = part.strip()
+        if not part:
+            continue
+        if '-' in part:
+            a, b = part.split('-', 1)
+            out.extend(range(int(a), int(b) + 1))
+        else:
+            out.append(int(part))
+    if not out:
+        raise ValueError("fraginmol: 局所番号が空: {!r}".format(spec))
+    return out
+
+
+def _lofrag_label(spec) -> str:
+    """出力の名前に入れる局所番号 (``2`` → ``2``、``[1, 2, 3]`` → ``1-3``、``[1, 3]`` → ``1_3``)。"""
+    nums = parse_local_frags(spec)
+    if len(nums) > 1 and nums == list(range(nums[0], nums[-1] + 1)):
+        return '{}-{}'.format(nums[0], nums[-1])
+    return '_'.join(str(n) for n in nums)
+
+
 class anlfmo(pdio):
     """FMO解析クラス。
 
@@ -199,6 +228,7 @@ class anlfmo(pdio):
         self.tgt1_lofrag = None
         self.tgt2_lofrag = None
         self.tgt2molname = None
+        self.tgt2molid = None    # 相手を分子の番号で指すとき (fraginmol、分子どうしの 1 対 1)
         # ------ multi mode ------
         # if tgt2type == 'frag':
         self.ifdfs = []
@@ -1762,6 +1792,70 @@ class anlfmo(pdio):
 
         return contactmolfrags, ifdf_frag_mols, ifdf_mol_mol, ifdf_molsum
 
+    def fraginmol_select(self, df: pd.DataFrame, pidf, molfragss: list, rname_permol: list,
+                         tgtmolids, lofrag1, lofrag2, partner_name=None, partner_molids=None,
+                         dist: float = 1000.0) -> tuple:
+        """分子の中の局所フラグメントどうしの IFIE/PIEDA と、対象の分子ごとの和 (``--fraginmol``)。
+
+        対象の分子ごとに、その局所フラグメント (*lofrag1*、1 つか複数) を A とし、相手の局所フラグメント
+        (*lofrag2*、1 つか複数) を B とする。相手は分子名 *partner_name* を含む全分子か、分子の番号
+        *partner_molids* (分子どうしの 1 対 1)。片方の端が A、もう片方が B の組を 1 度ずつ拾い
+        (DIST < *dist* かつ DIST != 0、隣り合う組は除く)、PIEDA を結合する。
+
+        Args:
+            df: IFIE の表 (I, J, DIST, ...)
+            pidf: PIEDA の表 (I, J, ...)。無ければ None
+            molfragss: 分子ごとのフラグメントの番号 (1 始まり) の並び
+            rname_permol: 分子ごとの、各フラグメントの残基名
+            tgtmolids: 対象の分子の番号 (1 始まり) の並び
+            lofrag1, lofrag2: 局所番号 (1 始まり)。int か、``"1-3,5"`` の文字列か、並び
+            partner_name: 相手の分子名 (partner_molids と、どちらか一方)
+            partner_molids: 相手の分子の番号の並び
+            dist: 距離の上限 (angstrom)
+
+        Returns:
+            (組の表, 対象の分子ごとの和の表 (行名 ``mol<番号>``))
+        """
+        lo1, lo2 = parse_local_frags(lofrag1), parse_local_frags(lofrag2)
+        if (partner_name is None) == (not partner_molids):
+            raise ValueError("fraginmol: 相手は分子名か分子の番号の、どちらか一方で指定する")
+
+        def locals_of(mol_index, los):
+            frags = molfragss[mol_index]
+            bad = [lo for lo in los if lo < 1 or lo > len(frags)]
+            if bad:
+                raise ValueError("fraginmol: 分子 {} のフラグメントは {} 個 (局所番号 {} が無い)".format(
+                    mol_index + 1, len(frags), bad))
+            return [frags[lo - 1] for lo in los]
+
+        if partner_molids:
+            partners = [m - 1 for m in partner_molids]
+        else:
+            partners = [m for m in range(len(rname_permol)) if partner_name in rname_permol[m]]
+        group_b = set()
+        for m in partners:
+            group_b.update(locals_of(m, lo2))
+        logger.debug('fraginmol partner frags %s', sorted(group_b))
+
+        I = df['I'].astype(int)
+        J = df['J'].astype(int)
+        near = (df['DIST'] < dist) & (df['DIST'] != 0.0)
+        rows, sums = [], []
+        for tgtmol in tgtmolids:
+            group_a = set(locals_of(tgtmol - 1, lo1))
+            mask = near & ((I.isin(group_a) & J.isin(group_b)) | (J.isin(group_a) & I.isin(group_b))) & (I != J)
+            sel = df[mask]
+            if pidf is not None and not pidf.empty:
+                sel = pd.merge(sel, pidf, on=['I', 'J'], how='left')
+            rows.append(sel)
+            # getsumdf は dict を返す。11 要素のタプルとして展開すると**キーが値として入り**、
+            # 合計の代わりに列名が書かれた csv が何のエラーも出さずに出来る (実際に出た)。
+            total = self.getsumdf(sel)
+            sums.append(pd.Series(list(total.values()), index=list(total), name='mol' + str(tgtmol)))
+        filters = pd.concat(rows) if rows else pd.DataFrame()
+        sumdf = pd.DataFrame(sums) if sums else pd.DataFrame(columns=self.ifdfsumcolumn)
+        return filters, sumdf
+
     def getsumdf(self, df: pd.DataFrame) -> dict[str, float]:
         """DataFrameの各IFIE/PIEDA成分の合計値を算出する。
 
@@ -3100,84 +3194,19 @@ class anlfmo(pdio):
 
         # fraginmol mode
         if self.anlmode == 'fraginmol':
-            ifdf_filters = pd.DataFrame()
-            ifdfsums = pd.DataFrame(columns=self.ifdfsumcolumn).astype(float)
-
             df = self.ifdf
-            tgt1_lofrag = self.tgt1_lofrag
-            tgt2_lofrag = self.tgt2_lofrag
-            tgt2molname = self.tgt2molname
             nf = self.getlognf(self.tgtlogs, self.fragmode)
             logger.debug('nf %s', nf)
             molfragss = self.getallmolfrags(self.tgtlogs, df, nf)
-            logger.debug('molfragss %s', molfragss)
-            logger.debug('len_molfragss %s', len(molfragss))
-            logger.debug('resnames %s', self.resnames)
-            logger.debug('self.resnames %s', len(self.resnames))
-
-            logger.debug('resnames_perfrag %s', self.resnamenonum_perfrag)
-            logger.debug('len self.resnames %s', len(self.resnamenonum_perfrag))
-
-            rname_perfrag = self.resnamenonum_perfrag
-
-            tgtmolfrags = []
-
             rname_permol = copy.deepcopy(molfragss)
             for j in range(len(rname_permol)):
-                # if type(molfragss[j]) == list:
                 for k in range(len(molfragss[j])):
-                    num = copy.deepcopy(molfragss[j][k]) - 1
-                    rname_permol[j][k] = rname_perfrag[num]
-
-            tgt2_glofrags = []
-            # print('resnames', self.resnames)
-            for i in range(len(rname_permol)):
-                if tgt2molname in rname_permol[i]:
-                    # print(self.resnames[i], tgt2molname)
-                    tgt2frag = molfragss[i][tgt2_lofrag - 1]
-                    tgt2_glofrags.append(tgt2frag)
-            logger.debug('tgt2_glofrags %s', tgt2_glofrags)
-
-            # tgtmol loop
-            for tgtmol in self.tgtmolid:
-                tgtmol = tgtmol - 1
-
-                tgt1_glofrag = molfragss[tgtmol][tgt1_lofrag - 1]
-                logger.debug('tgt1glofrag %s', tgt1_glofrag)
-                logger.debug('centermolfrag: %s', tgt1_glofrag)
-                logger.debug('tgt2molname %s', tgt2molname)
-                tgtdf = df[df['I'] == tgt1_glofrag]
-                # tgtdf = tgtdf.append(df[df['J'] == tgt1_glofrag])
-
-                filtered_df = df[df['J'] == tgt1_glofrag]
-                tgtdf = pd.concat([tgtdf, filtered_df])
-
-                tgtdf = tgtdf[tgtdf['DIST'] < self.dist]
-                tgtdf = tgtdf[tgtdf['DIST'] != 0.0]
-
-                # ifdf_filters = pd.DataFrame()
-                tgtdf_filter = tgtdf[(tgtdf['I'].isin(tgt2_glofrags)) | (tgtdf['J'].isin(tgt2_glofrags))]
-                # print('ifdf_filters\n', tgtdf_filter)
-
-                # PIEDA
-                ifdf_filter = pd.merge(tgtdf_filter, self.pidf, on=['I', 'J'], how='left')
-                ifdf_filters = pd.concat([ifdf_filters, ifdf_filter])
-
-
-                # print(ifdf_filter)
-                # getsumdf は dict を返す。11 要素のタプルとして展開すると
-                # **キーが値として入り**、合計の代わりに列名が書かれた csv が
-                # 何のエラーも出さずに出来る (実際に出た)。
-                sums = self.getsumdf(ifdf_filter)
-                ifdfsum = pd.Series(list(sums.values()), index=list(sums),
-                                    name='mol' + str(tgtmol+1))
-                # ifdfsums = ifdfsums.append(ifdfsum)
-                ifdfsums = pd.concat([ifdfsums, ifdfsum])
-
-            # self.tgt1_glofrag = tgt1_glofrags
-            # self.tgt2_glofrags = tgt2_glofrags
-            self.ifdf_filters = ifdf_filters
-            self.ifdfsums = ifdfsums
+                    rname_permol[j][k] = self.resnamenonum_perfrag[molfragss[j][k] - 1]
+            self.ifdf_filters, self.ifdfsums = self.fraginmol_select(
+                df, self.pidf, molfragss, rname_permol, self.tgtmolid,
+                self.tgt1_lofrag, self.tgt2_lofrag,
+                partner_name=self.tgt2molname, partner_molids=self.tgt2molid,
+                dist=self.dist)
 
         return self
 
@@ -3730,8 +3759,10 @@ class anlfmo(pdio):
             if head is None:
                 head = os.path.splitext(self.tgtlogs)[0].split('/')[-1]
 
-            ohead = head + '-' 'tgt1frag' + str(self.tgt1_lofrag) + '-mol' + \
-                str(self.tgt2molname) + 'frag' + str(self.tgt2_lofrag)
+            partner = str(self.tgt2molname) if self.tgt2molname is not None else \
+                'id' + '_'.join(str(m) for m in self.tgt2molid)
+            ohead = head + '-' 'tgt1frag' + _lofrag_label(self.tgt1_lofrag) + '-mol' + \
+                partner + 'frag' + _lofrag_label(self.tgt2_lofrag)
 
             if self.addresinfo:
                 for i in range(1, len(self.resname_perfrag)+1):

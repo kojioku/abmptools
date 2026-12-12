@@ -10,6 +10,7 @@ import itertools
 import copy
 import csv
 import abmptools as ampt
+from abmptools.anlfmo import parse_local_frags
 import argparse
 # Author: Koji Okuwaki
 
@@ -24,6 +25,8 @@ def get_args():
     # python -m abmptools.getifiepieda --frag 10 --molname WAT -d 0.8 -i xxx.log
     # python -m abmptools.getifiepieda --mol 1-10 -i xxx.log
     # python -m abmptools.getifiepieda --fraginmol 1-10 2 000 1 -i xxx.log
+    # python -m abmptools.getifiepieda --fraginmol 1-10 1-3 WAT 1 -i xxx.log
+    # python -m abmptools.getifiepieda --fraginmol 3 1-3 mol:7 4-6 -i xxx.log
     # python -m abmptools.getifiepieda --ffmatrix 1-100 101-200 -i xxx.log
     # python -m abmptools.getifiepieda --multi 1-100 101-200 -t 100 3100 1000 -i '["6lu7orig_md040j8_163neu", -hopt-ps-mod_forabmp_192n-2p-24t.log"]' --exclude 102 -np 4
     # python -m abmptools.getifiepieda --multi 1-100 101-200 -t 100 3100 1000 -ix 6lu7orig_md040j8_163neuxxx-hopt-ps-mod_forabmp_192n-2p-24t.log --exclude 102 -np 4
@@ -49,7 +52,9 @@ def get_args():
                         help='tgtmolname')
 
     parser.add_argument('-fi', '--fraginmol',
-                        help='tgtmolid, tgt1_localfrag, tgt2molname, tgt2_localfrag',
+                        help='tgtmolid, tgt1_localfrag, tgt2molname, tgt2_localfrag. '
+                             'local frags may be ranges or lists (1-3, 1,2,5); '
+                             'tgt2 may be molecule ids as mol:7 or mol:7-9 (molecule to molecule)',
                         nargs=4,)
 
     parser.add_argument('-ff', '--ffmatrix',
@@ -209,9 +214,15 @@ def setupmode(aobj, args):
             aobj.tgtmolid = int(args.fraginmol[0])
         except (ValueError, TypeError):
             aobj.tgtmolid = args.fraginmol[0]
-        aobj.tgt1_lofrag = int(args.fraginmol[1])
-        aobj.tgt2molname = args.fraginmol[2]
-        aobj.tgt2_lofrag = int(args.fraginmol[3])
+        # 局所番号は 1 つか、範囲・複数 ("1-3"・"1,2,5")。相手は分子名か、"mol:7" / "mol:7-9" で分子の番号
+        aobj.tgt1_lofrag = parse_local_frags(args.fraginmol[1])
+        partner = args.fraginmol[2]
+        if partner.startswith('mol:'):
+            aobj.tgt2molname = None
+            aobj.tgt2molid = parse_local_frags(partner[4:])
+        else:
+            aobj.tgt2molname = partner
+        aobj.tgt2_lofrag = parse_local_frags(args.fraginmol[3])
 
     # check molmode
     if args.mol is not None:

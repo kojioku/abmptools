@@ -265,6 +265,13 @@ run.shで実行可能です。
 - 分子iのj番目のフラグメントと、分子名STRのk番目のフラグメント間の相互作用
 - `python -m abmptools.getifiepieda --fraginmol i j WAT k -i xxx.log`
 - 'ii-i2' の形で、複数分子i1-i2に対して一括で出力することも可能
+- フラグメントの番号 j・k は、範囲や複数でもよい (`1-3`、`1,2,5`)。分子の中の部位 (たとえば脂質の頭部) をまとめて扱う
+- 相手は分子名の代わりに、分子の番号で指せる (`mol:7`、`mol:7-9`)。分子と分子の 1 対 1 の相互作用になる
+    - `python -m abmptools.getifiepieda --fraginmol 1-10 1-3 WAT 1 -i xxx.log` (分子 1〜10 の局所 1〜3 と、全部の水)
+    - `python -m abmptools.getifiepieda --fraginmol 3 1-3 mol:7 4-6 -i xxx.log` (分子 3 の局所 1〜3 と、分子 7 の局所 4〜6)
+- 拾うのは、片方の端が対象の分子の指定のフラグメント、もう片方が相手の指定のフラグメントの組 (1 組 1 回、隣り合う組 DIST = 0 は除く)
+- 出力: `<log>-tgt1frag<j>-mol<相手>frag<k>-ifie_dist<d>.csv` (組ごとの IFIE と PIEDA) と、`…-ifiesum_dist<d>.csv`
+  (対象の分子ごとに 1 行 `mol<番号>`、IFIE と PIEDA の各成分の和)。分子の番号で指したとき、<相手> は `id<番号>_…`
 
 
 
