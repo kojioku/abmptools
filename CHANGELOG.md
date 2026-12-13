@@ -4,6 +4,13 @@
 
 ## [2.22.0] - 2026-12-13
 
+### Fixed — amorphous `create_interchange`: 大きな過フッ素の鎖で Topology の作成が終わらない
+
+- Packmol の PDB は、テンプレートの分子を数だけ同じ原子の並びで書く。その並びのときは、テンプレートを数だけ並べた
+  `Topology.from_molecules` に PDB の座標を入れる (`_topology_from_packed_pdb`)。`Topology.from_pdb` は残基ごとにグラフ照合をするので、
+  過フッ素スルホン酸の鎖 (347 原子) 1 本で 10 分を超えても終わらなかった (同じ系がこの方法で 0.4 秒)
+- 原子数か元素の並びが合わないときは、これまでどおり `from_pdb` で照合する。小さな系で両者の Topology と座標が一致することを試験で確認
+
 ### Fixed — CPFManager: 切断の無い系と、Ver.4.2 の構造の部分
 
 - `CPF Ver.4.2` (CAFI の 1 段目など。今の ABINIT-MP も後方互換で書く) は、`parse(path, structure_only=True)` で
