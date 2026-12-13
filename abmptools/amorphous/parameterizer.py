@@ -100,11 +100,20 @@ def create_interchange(
 
     ff = ForceField(*ff_names)
 
-    # Build OpenFF Topology from the mixture PDB with molecule templates
-    topology = Topology.from_pdb(
-        mixture_pdb,
-        unique_molecules=molecules,
-    )
+    # Build OpenFF Topology. Packmol writes the molecules in the order and
+    # atom order of the templates, so the topology is the templates repeated
+    # *counts* times with the PDB coordinates. ``Topology.from_pdb`` matches
+    # every residue to the templates by graph isomorphism instead, which did
+    # not finish in 10 min for a perfluorosulfonic acid chain (347 atoms; the
+    # same system took 6 s this way). Fall back to it when the PDB does not
+    # follow the template order.
+    topology = _topology_from_packed_pdb(mixture_pdb, molecules, counts)
+    if topology is None:
+        logger.info("PDB order differs from the templates; matching with Topology.from_pdb")
+        topology = Topology.from_pdb(
+            mixture_pdb,
+            unique_molecules=molecules,
+        )
 
     # Set box vectors
     box_nm = box_size_nm
@@ -127,6 +136,53 @@ def create_interchange(
 
     _restore_residue_names(interchange.topology, molecules)
     return interchange
+
+
+def _read_pdb_atoms(pdb_path: str):
+    """(element, xyz in Å) for every ATOM/HETATM record of *pdb_path*."""
+    atoms = []
+    with open(pdb_path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if not line.startswith(("ATOM", "HETATM")):
+                continue
+            el = line[76:78].strip()
+            if not el:
+                name = line[12:16].strip()
+                el = "".join(c for c in name if c.isalpha())[:1]
+            atoms.append((el.capitalize(),
+                          (float(line[30:38]), float(line[38:46]), float(line[46:54]))))
+    return atoms
+
+
+def _topology_from_packed_pdb(mixture_pdb: str, molecules: List[Any],
+                              counts: List[int]) -> Any:
+    """Topology of the templates repeated *counts* times, with the PDB positions.
+
+    Returns ``None`` when the PDB's atoms do not follow that order (count or
+    element mismatch), so the caller can match residues instead.
+    """
+    from openff.toolkit import Topology
+    from openff.units import unit as off_unit
+    import numpy as np
+
+    try:
+        atoms = _read_pdb_atoms(mixture_pdb)
+    except (OSError, ValueError):
+        return None
+    expected = []
+    for mol, n in zip(molecules, counts):
+        expected += [a.symbol for a in mol.atoms] * int(n)
+    if len(atoms) != len(expected):
+        return None
+    if any(el != exp for (el, _), exp in zip(atoms, expected)):
+        return None
+    copies = []
+    for mol, n in zip(molecules, counts):
+        copies += [mol] * int(n)
+    topology = Topology.from_molecules(copies)
+    xyz = np.array([p for _, p in atoms], dtype=float)
+    topology.set_positions(xyz * off_unit.angstrom)
+    return topology
 
 
 def _restore_residue_names(topology: Any, source_molecules: Any) -> None:

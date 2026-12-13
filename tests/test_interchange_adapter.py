@@ -224,3 +224,34 @@ def test_integration_methane_gro_round_trip(_methane_system, tmp_path):
     # box line matches
     box = [float(x) for x in lines[-1].split()[:3]]
     assert all(b == pytest.approx(2.0) for b in box)
+
+
+def test_packed_pdb_topology_matches_from_pdb(tmp_path):
+    """テンプレートの並びどおりの PDB は、from_pdb と同じ Topology を速く作る (2026-12-13)。
+
+    from_pdb は残基ごとにグラフ照合をするので、過フッ素スルホン酸の鎖 (347 原子) で 10 分を超えて
+    終わらなかった。並びが違えば None を返して from_pdb に任せる。
+    """
+    pytest.importorskip("openff.toolkit")
+    import numpy as np
+    from openff.toolkit import Molecule, Topology
+    from abmptools.amorphous.parameterizer import _topology_from_packed_pdb
+
+    eth = Molecule.from_smiles("CCO"); eth.generate_conformers(n_conformers=1)
+    wat = Molecule.from_smiles("O"); wat.generate_conformers(n_conformers=1)
+    ref = Topology.from_molecules([eth, eth, wat])
+    xyz = np.vstack([eth.conformers[0].m_as("angstrom") + k * 5.0 for k in range(2)]
+                    + [wat.conformers[0].m_as("angstrom") + 12.0])
+    ref.set_positions(xyz * __import__("openff.units").units.unit.angstrom)
+    pdb = tmp_path / "mix.pdb"
+    ref.to_file(str(pdb))
+
+    top = _topology_from_packed_pdb(str(pdb), [eth, wat], [2, 1])
+    assert top is not None and top.n_molecules == 3
+    assert [a.atomic_number for a in top.atoms] == [a.atomic_number for a in ref.atoms]
+    assert np.allclose(top.get_positions().m_as("angstrom"), xyz, atol=1e-3)
+    slow = Topology.from_pdb(str(pdb), unique_molecules=[eth, wat])
+    assert [m.to_smiles() for m in top.molecules] == [m.to_smiles() for m in slow.molecules]
+
+    assert _topology_from_packed_pdb(str(pdb), [wat, eth], [1, 2]) is None   # 並びが違う
+    assert _topology_from_packed_pdb(str(pdb), [eth, wat], [1, 1]) is None   # 数が違う

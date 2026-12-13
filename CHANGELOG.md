@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed — amorphous `create_interchange`: 大きな過フッ素の鎖で Topology の作成が終わらない
+
+- Packmol の PDB は、テンプレートの分子を数だけ同じ原子の並びで書く。その並びのときは、テンプレートを数だけ並べた
+  `Topology.from_molecules` に PDB の座標を入れる (`_topology_from_packed_pdb`)。`Topology.from_pdb` は残基ごとにグラフ照合をするので、
+  過フッ素スルホン酸の鎖 (347 原子) 1 本で 10 分を超えても終わらなかった (同じ系がこの方法で 0.4 秒)
+- 原子数か元素の並びが合わないときは、これまでどおり `from_pdb` で照合する。小さな系で両者の Topology と座標が一致することを試験で確認
+
 ### Changed — getallmolfrags: 分子の切り分けを union-find で (`anlfmo.connected_molfrags`)
 
 - フラグメントのつながり (IFIE の表で DIST = 0 の組) で分子を分ける処理を、`connected_molfrags(df, nf)` に切り出した。
