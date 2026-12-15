@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [2.22.0] - 2026-12-13
+## [2.22.0] - 2026-12-15
 
 ### Added — udf2gro: COGNAC の角度 `Cosine` を GROMACS の funct 2 に
 
