@@ -4,6 +4,16 @@
 
 ## [2.22.0] - 2026-12-13
 
+### Added — udf2gro: COGNAC の角度 `Cosine` を GROMACS の funct 2 に
+
+- 粗視化の力場 (Martini など) の角度 `Cosine` (U = K/2 (cos θ − cos θ0)²) を、GROMACS の角度の funct 2 (GROMOS-96) で
+  書く。½ と K の単位 (kJ/mol) は同じで、θ0 は `Theta` と同じく余角。gro2udf が funct 2 を `Cosine` で書くのの逆。
+  これまでは対応外の型として止まっていた
+- `AngleRecord` に `funct` (既定 1。今までの出力は変わらない)
+- 角度の `Table_Angle` は、表が restricted bending (gro2udf が funct 10 を表で書いたもの) と一致するときだけ、
+  k を当てはめて funct 10 で書く (最大の差が最大のエネルギーの 1e-5 以下)。ほかの表は、ポテンシャルの名前を出して止まる。
+  表は文字として読むので UDFManager は要らない (`read_angle_table`・`restricted_bending_from_table`)
+
 ### Fixed — amorphous `create_interchange`: 大きな過フッ素の鎖で Topology の作成が終わらない
 
 - Packmol の PDB は、テンプレートの分子を数だけ同じ原子の並びで書く。その並びのときは、テンプレートを数だけ並べた
