@@ -139,7 +139,7 @@ def create_interchange(
 
 
 def _read_pdb_atoms(pdb_path: str):
-    """(element, xyz in Å) for every ATOM/HETATM record of *pdb_path*."""
+    """(element, xyz in angstrom) for every ATOM/HETATM record of *pdb_path*."""
     atoms = []
     with open(pdb_path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
