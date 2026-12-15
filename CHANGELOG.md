@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed — gro2udf の CLI: `.top` を `--from-top` なしで渡すと「It is not a UDF data file」で止まっていた
+
+- `--from-top` が無いと、最初の引数は UDF として読まれる (旧来の `gro2udf <入力.udf> <入力.gro>`)。`.top` を渡すと
+  UDFManager がそれだけを言って止まっていた (同じ top と gro は `--from-top` と API では通る)。最初の引数が `.top` なら、
+  そう告げて `--from-top` として変換する。ほかに `.udf` / `.bdf` でないもの・無いものは、UDFManager を呼ぶ前に
+  2 つの使い方を示して止まる (終了コード 2)
+
 ### Added — udf2gro: COGNAC の角度 `Cosine` を GROMACS の funct 2 に
 
 - 粗視化の力場 (Martini など) の角度 `Cosine` (U = K/2 (cos θ − cos θ0)²) を、GROMACS の角度の funct 2 (GROMOS-96) で

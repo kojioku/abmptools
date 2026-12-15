@@ -520,6 +520,23 @@ def main(argv=None):
         _usage(argv)
         raise RuntimeError("Illegal arguments.")
 
+    # The first positional decides the mode. Without --from-top it is read as
+    # a UDF, and a .top handed here used to reach UDFManager, which stopped
+    # with only "It is not a UDF data file" -- the same top and gro convert
+    # with --from-top, and the API (TopExporter.export) never takes this road.
+    first = argv[1]
+    if first.lower().endswith(".top"):
+        print("gro2udf: %s is a .top; converting it as --from-top" % first, file=sys.stderr)
+        _run_from_top([argv[0], "--from-top"] + list(argv[1:]))
+        return
+    if not first.lower().endswith((".udf", ".bdf")) or not os.path.isfile(first):
+        print("gro2udf: the first argument must be an existing .udf / .bdf (%s).\n"
+              "  from a GROMACS topology:  python -m abmptools.gro2udf --from-top system.top system.gro "
+              "[--out out.udf]\n"
+              "  onto an existing UDF:     python -m abmptools.gro2udf input.udf input.gro"
+              % ("not found" if not os.path.isfile(first) else "got %s" % first), file=sys.stderr)
+        raise SystemExit(2)
+
     udf_path = argv[1]
     gro_path = argv[2]
     # argv[3] (xvg) is accepted for CLI compatibility but not processed here
