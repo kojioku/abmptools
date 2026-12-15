@@ -379,7 +379,7 @@ class TopWriter:
             s = _strr(s, str(ang.atom1),         11)
             s = _strr(s, str(ang.atom2),         11)
             s = _strr(s, str(ang.atom3),         11)
-            s = _strr(s, "1",                    11)
+            s = _strr(s, str(getattr(ang, "funct", 1)), 11)
             s = _strr(s, _f2s(ang.theta0, 12),  12)
             s = _strr(s, _f2s(ang.k, 12),       12)
             s += "\n"

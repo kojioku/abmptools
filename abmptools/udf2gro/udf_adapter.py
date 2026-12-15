@@ -34,7 +34,7 @@ _CHARGE_UNIT = 18.224159264
 #: of length 0 and force 0, an angle with another type's constant, a dihedral
 #: row with no function).
 SUPPORTED_BOND_TYPES = ("Harmonic", "FENE_LJ")
-SUPPORTED_ANGLE_TYPES = ("Theta",)
+SUPPORTED_ANGLE_TYPES = ("Theta", "Cosine")
 SUPPORTED_TORSION_TYPES = ("Amber", "Cosine_Polynomial")
 
 #: Relative tolerance when telling whether a pair follows a combination rule.
@@ -1048,22 +1048,32 @@ class UdfAdapter:
             )
             theta0 = 0.0
             k = 0.0
+            funct = 1
             for j in range(agl_type_num):
                 name = str(udf.getArray("Molecular_Attributes.Angle_Potential[].Name", [j]))
                 if name == pot_name:
                     theta0 = 180.0 - float(udf.get(
                         "Molecular_Attributes.Angle_Potential[].theta0", [j], "[degree]"
                     ))
-                    k = udf.get(
-                        "Molecular_Attributes.Angle_Potential[].Theta.K",
-                        [j], "[kJ/mol/rad^2]"
-                    )
+                    ptype = str(udf.get("Molecular_Attributes.Angle_Potential[].Potential_Type", [j]))
+                    if ptype == "Cosine":
+                        # COGNAC Cosine: U = K/2 (cos t - cos t0)^2 = GROMACS funct 2 (GROMOS-96),
+                        # same 1/2 and K in energy units. theta0 is the supplement as for
+                        # Theta; cos(180 - t) = -cos t flips both terms of the squared
+                        # difference, so the form is unchanged (gro2udf writes the reverse)
+                        k = udf.get("Molecular_Attributes.Angle_Potential[].Cosine.K", [j], "[kJ/mol]")
+                        funct = 2
+                    else:
+                        k = udf.get(
+                            "Molecular_Attributes.Angle_Potential[].Theta.K",
+                            [j], "[kJ/mol/rad^2]"
+                        )
                     break
             else:
                 raise RuntimeError("angle %d of molecule %d names potential %r, "
                                    "which is not defined" % (i, mol_no, pot_name))
             angles.append(AngleRecord(atom1=a1, atom2=a2, atom3=a3,
-                                       theta0=theta0, k=k))
+                                       theta0=theta0, k=k, funct=funct))
         return angles
 
     def _build_dihedrals(self, mol_no: int, tor_type_num: int) -> List[DihedralRecord]:

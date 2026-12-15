@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added — udf2gro: COGNAC の角度 `Cosine` を GROMACS の funct 2 に
+
+- 粗視化の力場 (Martini など) の角度 `Cosine` (U = K/2 (cos θ − cos θ0)²) を、GROMACS の角度の funct 2 (GROMOS-96) で
+  書く。½ と K の単位 (kJ/mol) は同じで、θ0 は `Theta` と同じく余角。gro2udf が funct 2 を `Cosine` で書くのの逆。
+  これまでは対応外の型として止まっていた
+- `AngleRecord` に `funct` (既定 1。今までの出力は変わらない)
+
 ### Changed — getallmolfrags: 分子の切り分けを union-find で (`anlfmo.connected_molfrags`)
 
 - フラグメントのつながり (IFIE の表で DIST = 0 の組) で分子を分ける処理を、`connected_molfrags(df, nf)` に切り出した。

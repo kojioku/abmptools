@@ -112,7 +112,8 @@ class AngleRecord:
     atom2: int
     atom3: int
     theta0: float       # [deg] (already converted: 180 - theta0_udf)
-    k: float            # [kJ/mol/rad^2]
+    k: float            # [kJ/mol/rad^2] for funct 1; [kJ/mol] for funct 2 (GROMOS-96 cosine)
+    funct: int = 1      # GROMACS angle function: 1 = harmonic in theta (COGNAC Theta), 2 = Cosine
 
 
 @dataclass
