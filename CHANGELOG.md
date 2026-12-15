@@ -8,6 +8,9 @@
   書く。½ と K の単位 (kJ/mol) は同じで、θ0 は `Theta` と同じく余角。gro2udf が funct 2 を `Cosine` で書くのの逆。
   これまでは対応外の型として止まっていた
 - `AngleRecord` に `funct` (既定 1。今までの出力は変わらない)
+- 角度の `Table_Angle` は、表が restricted bending (gro2udf が funct 10 を表で書いたもの) と一致するときだけ、
+  k を当てはめて funct 10 で書く (最大の差が最大のエネルギーの 1e-5 以下)。ほかの表は、ポテンシャルの名前を出して止まる。
+  表は文字として読むので UDFManager は要らない (`read_angle_table`・`restricted_bending_from_table`)
 
 ### Changed — getallmolfrags: 分子の切り分けを union-find で (`anlfmo.connected_molfrags`)
 

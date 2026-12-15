@@ -125,3 +125,32 @@ def test_a_gro2udf_cg_topology_comes_back_with_the_same_angles(tmp_path):
     got = sorted((a.atom1, a.atom2, a.atom3, a.funct, round(a.theta0, 4), round(float(a.k), 4))
                  for a in model.mol_topologies[0].angles)
     assert got == [(1, 2, 3, 2, 120.0, 25.0), (2, 3, 4, 1, 110.0, 300.0)]
+
+
+def test_a_restricted_bending_table_comes_back_as_function_10(tmp_path):
+    """gro2udf writes funct 10 as a table; udf2gro gives back its k, and stops on any other table."""
+    from abmptools.gro2udf.angle_table import write_angle_table
+    path = write_angle_table(tmp_path / "a.udf", "A", 35.0, 130.0)
+    assert U.restricted_bending_from_table(path, 130.0) == pytest.approx(35.0, rel=1e-6)
+    with pytest.raises(ValueError, match="not restricted bending"):
+        U.restricted_bending_from_table(path, 120.0)
+    assert "Table_Angle" in U.SUPPORTED_ANGLE_TYPES
+
+
+def test_gro2udf_restricted_bending_round_trip(tmp_path):
+    pytest.importorskip("UDFManager")
+    from UDFManager import UDFManager
+    from abmptools.gro2udf.top_exporter import TopExporter
+    top, gro, udf = tmp_path / "c.top", tmp_path / "c.gro", tmp_path / "c.udf"
+    top.write_text(CG_TOP.replace("  2 3 4 1 110.0 300.0", "  2 3 4 10 130.0 35.0"), encoding="utf-8")
+    gro.write_text("c\n    4\n"
+                   "    1POL      A    1   2.000   2.000   2.000\n"
+                   "    1POL      B    2   2.400   2.000   2.000\n"
+                   "    1POL      C    3   2.600   2.360   2.000\n"
+                   "    1POL      D    4   2.980   2.360   2.000\n"
+                   "   6.00000   6.00000   6.00000\n", encoding="utf-8")
+    tpl = pathlib.Path(__file__).resolve().parents[1] / "abmptools" / "gro2udf" / "default_template.udf"
+    TopExporter().export(str(top), str(gro), str(tpl), str(udf))
+    model = U.UdfAdapter(UDFManager(str(udf))).build()
+    got = sorted((a.atom1, a.funct, round(a.theta0, 4), round(float(a.k), 4)) for a in model.mol_topologies[0].angles)
+    assert got == [(1, 2, 120.0, 25.0), (2, 10, 130.0, 35.0)]

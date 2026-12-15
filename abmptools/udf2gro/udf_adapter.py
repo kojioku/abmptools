@@ -34,11 +34,61 @@ _CHARGE_UNIT = 18.224159264
 #: of length 0 and force 0, an angle with another type's constant, a dihedral
 #: row with no function).
 SUPPORTED_BOND_TYPES = ("Harmonic", "FENE_LJ")
-SUPPORTED_ANGLE_TYPES = ("Theta", "Cosine")
+SUPPORTED_ANGLE_TYPES = ("Theta", "Cosine", "Table_Angle")
+
+#: A ``Table_Angle`` is written back as restricted bending (GROMACS angle function 10) only when
+#: its table is that function (gro2udf writes it so, see ``gro2udf/angle_table.py``): the
+#: largest misfit, relative to the largest energy fitted, must stay below this.
+REB_TABLE_RTOL = 1.0e-5
 SUPPORTED_TORSION_TYPES = ("Amber", "Cosine_Polynomial")
 
 #: Relative tolerance when telling whether a pair follows a combination rule.
 _COMB_RTOL = 1e-6
+
+
+def read_angle_table(path):
+    """``(var_min, var_max, divisions, values, energy_unit_kj)`` of a COGNAC angle table UDF
+    (``Mesh`` + ``FieldValue`` + ``Unit_Parameter``, the layout gro2udf writes). Read as text,
+    so it needs no UDFManager."""
+    import re as _re
+    text = open(path, encoding="utf-8", errors="replace").read()
+    data = text[text.index("\\begin{data}"):] if "\\begin{data}" in text else text
+    m = _re.search(r"devision\s*\{\s*\[\s*([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+(\d+)\s*\]\s*\}", data)
+    v = _re.search(r"FieldValue\s*:\s*\{\s*\[\s*value(.*?)\]", data, _re.S)
+    u = _re.search(r'Unit_Parameter\s*:\s*\{\s*"[^"]*"\s*"[^"]*"\s*([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)', data)
+    if not (m and v):
+        raise ValueError("not an angle table (Mesh / FieldValue not found)")
+    values = [float(x) for x in v.group(1).split()]
+    return float(m.group(1)), float(m.group(2)), int(m.group(3)), values, float(u.group(2)) if u else 1.0
+
+
+def restricted_bending_from_table(path, theta0_deg: float):
+    """The force constant [kJ/mol] of restricted bending, V = k/2 (cos t - cos t0)^2 / sin^2 t,
+    that reproduces the angle table at *path* with *theta0_deg* (GROMACS, interior); ValueError
+    when the table is some other function. The table variable is cos of the exterior angle."""
+    lo, hi, n, values, eu = read_angle_table(path)
+    if len(values) != n + 1:
+        raise ValueError("table has %d values for %d divisions" % (len(values), n))
+    c0 = math.cos(math.radians(theta0_deg))
+    xs, ys = [], []
+    for i, val in enumerate(values):
+        var = lo + (hi - lo) * i / n
+        sin2 = 1.0 - var * var
+        if sin2 < 1.0e-3:                  # the ends are capped, not the function
+            continue
+        f = 0.5 * (-var - c0) ** 2 / sin2
+        xs.append(f)
+        ys.append(val * eu)
+    den = sum(f * f for f in xs)
+    if not xs or den == 0.0:
+        raise ValueError("table has no interior points")
+    k = sum(f * y for f, y in zip(xs, ys)) / den
+    worst = max(abs(y - k * f) for f, y in zip(xs, ys))
+    scale = max(abs(y) for y in ys) or 1.0
+    if worst > REB_TABLE_RTOL * scale:
+        raise ValueError("table is not restricted bending with theta0 %.4g (misfit %.3g kJ/mol of %.3g)"
+                         % (theta0_deg, worst, scale))
+    return k
 
 
 def amber_phase_to_gromacs(phase: float, trans_is_0: int) -> float:
@@ -1056,7 +1106,20 @@ class UdfAdapter:
                         "Molecular_Attributes.Angle_Potential[].theta0", [j], "[degree]"
                     ))
                     ptype = str(udf.get("Molecular_Attributes.Angle_Potential[].Potential_Type", [j]))
-                    if ptype == "Cosine":
+                    if ptype == "Table_Angle":
+                        # gro2udf writes restricted bending (function 10) as a table; write it back as
+                        # function 10 only when the table is that function, and stop otherwise
+                        import os as _os
+                        tname = str(udf.get("Molecular_Attributes.Angle_Potential[].Table_Angle.UDF_Name", [j]))
+                        tpath = tname if _os.path.isabs(tname) else _os.path.join(
+                            _os.path.dirname(str(udf.udfFile()).strip()) or ".", tname)
+                        try:
+                            k = restricted_bending_from_table(tpath, theta0)
+                        except (OSError, ValueError) as e:
+                            raise RuntimeError("angle potential %r (Table_Angle %s) cannot be written for GROMACS: %s"
+                                               % (name, tname, e))
+                        funct = 10
+                    elif ptype == "Cosine":
                         # COGNAC Cosine: U = K/2 (cos t - cos t0)^2 = GROMACS funct 2 (GROMOS-96),
                         # same 1/2 and K in energy units. theta0 is the supplement as for
                         # Theta; cos(180 - t) = -cos t flips both terms of the squared
