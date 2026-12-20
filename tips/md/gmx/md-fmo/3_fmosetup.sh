@@ -23,6 +23,9 @@ sortsolv='SOL'
 Ligchargeflag=false
 ligand='1H8'
 chgval=1
+
+target=''        # ABINIT-MP の版。付けると各フレームの .inp も書く (例 rev23, v1dd2026)
+pointcharge=''   # 点電荷にする残基と電荷 (例 'NA 1'、複数は 'NA 1 CL -1')
 ################
 
 # 冒頭の値が既定。コマンドラインで渡した値が優先される (2_optmask-frame.sh と同じ)。
@@ -46,6 +49,10 @@ usage: 3_fmosetup.sh [options]     (<head>-optedpdb/ の中で流す)
   --runsh <file>      投入の台本 (既定は --fugaku なら *bulk.sh、他は runabfmogw.sh)
   --sort <lig> <solv> 溶媒の間に入ったリガンドを並べ替える (sortflag=true)
   --ligcharge <name> <charge>  リガンドの電荷 (Ligchargeflag=true)
+  --target <版>       各フレームの ajf の隣に、その版の ABINIT-MP にそのまま渡せる
+                      .inp も書く (python -m abmptools.ajf2inp --list で一覧)
+  --pointcharge <res> <charge>  残基を点電荷にする (PointCharge と Rsolv res=0.0)。
+                      繰り返し可。点電荷を読む版の --target と組で使う
   --show              何もせず、解決後の設定と使う液滴だけを表示する
 USAGE
     exit 1
@@ -74,6 +81,8 @@ do
         --runsh)   runsh=${2:-}; _runsh_given=true; shift 2;;
         --sort)    sortflag=true; sortlig=${2:-}; sortsolv=${3:-}; shift 3;;
         --ligcharge) Ligchargeflag=true; ligand=${2:-}; chgval=${3:-}; shift 3;;
+        --target)  target=${2:-}; shift 2;;
+        --pointcharge) pointcharge="${pointcharge} ${2:-} ${3:-}"; shift 3;;
         --show) mode="show"; shift;;
         -h|--help) usage;;
         *) echo "unknown option: $1" >&2; usage;;
@@ -135,6 +144,18 @@ echo "  method   : ${method}/${basis}  memory ${memory} MB  np ${np}"
 echo "  job      : $(${fgkflag} && echo '富岳 (バルクジョブ)' || echo '4_batchrun.sh')  runsh ${runsh}"
 ${sortflag} && echo "  sort     : ${sortlig} を ${sortsolv} の前へ"
 ${Ligchargeflag} && echo "  ligcharge: ${ligand} = ${chgval}"
+[ -n "${target}" ] && echo "  target   : ${target} (各フレームの .inp も書く)"
+[ -n "${pointcharge# }" ] && echo "  pointcharge: ${pointcharge# }"
+if [ -n "${pointcharge# }" ] && [ -z "${target}" ]; then
+    echo "Error: --pointcharge は点電荷を読む版の --target と組で使う" >&2
+    exit 1
+fi
+if [ -n "${target}" ]; then
+    python -m abmptools.ajf2inp --list | awk '{print $1}' | grep -qx -- "${target}" || {
+        echo "Error: --target ${target} は無い版。ある版:" >&2
+        python -m abmptools.ajf2inp --list | sed 's/^/    /' >&2
+        exit 1; }
+fi
 
 if [ -n "${_missing}" ]; then
     echo "Error: 液滴が無いフレームがある:" >&2
@@ -206,11 +227,15 @@ mkdir renamed
 mv *renamed.pdb renamed
 
 # step3 generate ajftemplate
-if "${Ligchargeflag}"; then
-    python -m abmptools.generateajf -i ${namehead}-renamed-mod.pdb -cmm -mem ${memory} -np ${np} -lc ${ligand} ${chgval} -basis ${basis} --method ${method} -cpfv 23
-else
-    python -m abmptools.generateajf -i ${namehead}-renamed-mod.pdb -cmm -mem ${memory} -np ${np} -basis ${basis} --method ${method} -cpfv 23
+genopts=()
+"${Ligchargeflag}" && genopts+=(-lc ${ligand} ${chgval})
+set -- ${pointcharge}
+while [ $# -ge 2 ]; do genopts+=(-pc "$1" "$2"); shift 2; done
+if [ -n "${target}" ]; then
+    _ajfv=$(python -c "from abmptools import ajf2inp; print(ajf2inp.TARGETS['${target}']['ajfv'])")
+    genopts+=(-ajfv ${_ajfv})
 fi
+python -m abmptools.generateajf -i ${namehead}-renamed-mod.pdb -cmm -mem ${memory} -np ${np} "${genopts[@]}" -basis ${basis} --method ${method} -cpfv 23
 
 # step4 generate serial ajfs
 if [ "${basis}" = '6-31G*' ]; then
@@ -223,6 +248,14 @@ python -m abmptools.ajfserial -i ${namehead}-renamed-mod-${method}-${basisstr}-n
 
 mkdir ${namehead}-${method}-${basisstr}-fmoset
 mv *pdb *ajf ${namehead}-${method}-${basisstr}-fmoset
+
+# step4b .inp for one ABINIT-MP version (the frame ajfs, not the xxx template)
+if [ -n "${target}" ]; then
+    _tmpl=${namehead}-renamed-mod-${method}-${basisstr}-nbo.ajf
+    _frames=$(cd ${namehead}-${method}-${basisstr}-fmoset && ls *.ajf | grep -vx "${_tmpl}")
+    (cd ${namehead}-${method}-${basisstr}-fmoset && python -m abmptools.ajf2inp --target ${target} ${_frames}) || {
+        echo "Error: .inp を書けなかった (上の ajf2inp の理由を見る)" >&2; exit 1; }
+fi
 
 # step5 generate createbachrun.sh
 cd ${namehead}-${method}-${basisstr}-fmoset

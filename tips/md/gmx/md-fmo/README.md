@@ -103,6 +103,8 @@ bash ../3_fmosetup.sh --frames 0:100:1 --no-fugaku --np 4 --memory 3000 --show
 | `--runsh <file>` | 投入の台本 (`runsh`) |
 | `--sort <lig> <solv>` | `sortflag=true` `sortlig` `sortsolv` |
 | `--ligcharge <name> <charge>` | `Ligchargeflag=true` `ligand` `chgval` |
+| `--target <版>` | 各フレームの ajf の隣に、その版の ABINIT-MP にそのまま渡せる `.inp` も書く (`target`。`python -m abmptools.ajf2inp --list` で一覧。mkinp の段が要らない) |
+| `--pointcharge <res> <charge>` | 残基を点電荷にする (`PointCharge` と `Rsolv` の `res=0.0`、繰り返し可、`pointcharge`)。点電荷を読む版の `--target` と組で使う |
 
 実行の前に止まるもの (どれも以前は止まらず、後の段か投入の後で分かった):
 
@@ -110,6 +112,8 @@ bash ../3_fmosetup.sh --frames 0:100:1 --no-fugaku --np 4 --memory 3000 --show
   以前は `trjconv` が対話の入力を読み切って落ちるか、別の群で切り出した
 - **`3_fmosetup.sh`**: 作るフレームの液滴が 1 つでも無い。`ajfserial` は名前を書き換えるだけなので、
   液滴の無い ajf が出来ていた
+- **`3_fmosetup.sh`**: `--target` が無い版、`--target` の無い `--pointcharge`。版の読まない群に中身がある ajf
+  (点電荷を読まない版への `PointCharge` など) は `.inp` を書かずに止まる
 - **`3_fmosetup.sh` の液滴の名前の自動**: 冒頭の型 (`egfr-HYZ_pr_xxx_fmo_mask.pdb`) に当たる液滴が無く、
   カレントの `*_<番号>_fmo_mask.pdb` の頭が 1 つに決まるときは、それに読み替えて表示する
   (`[auto] templatepdb を ... に読み替えた`)。頭が 2 つ以上なら読み替えずに止まる
