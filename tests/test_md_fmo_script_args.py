@@ -172,3 +172,39 @@ def test_fmosetup_zero_padded_names(tmp_path):
 def test_fmosetup_rejects_malformed_values(tmp_path, args, msg):
     p = _run(FMOSETUP, [*args, "--show"], tmp_path)
     assert p.returncode == 1 and msg in p.stderr
+
+
+def _run_py(script, args, cwd):
+    # the script calls `python -m abmptools.ajf2inp`: use this tree's abmptools
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+    env = dict(os.environ, PYTHONPATH=root)
+    return subprocess.run(["bash", script, *args], cwd=str(cwd),
+                          capture_output=True, text=True, env=env)
+
+
+@pytest.mark.skipif(shutil.which("python") is None, reason="python が無い")
+def test_fmosetup_target_and_pointcharge_are_shown(tmp_path):
+    _droplets(tmp_path, "sys", range(2))
+    p = _run_py(FMOSETUP, ["--frames", "0:1", "--no-fugaku", "--target",
+                           "v1dd2026", "--pointcharge", "NA", "1",
+                           "--pointcharge", "CL", "-1", "--show"], tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert "target   : v1dd2026" in p.stdout
+    assert "pointcharge: NA 1 CL -1" in p.stdout
+
+
+@pytest.mark.skipif(shutil.which("python") is None, reason="python が無い")
+def test_fmosetup_unknown_target_stops(tmp_path):
+    _droplets(tmp_path, "sys", range(2))
+    p = _run_py(FMOSETUP, ["--frames", "0:1", "--target", "rev99", "--show"],
+                tmp_path)
+    assert p.returncode == 1
+    assert "rev99" in p.stderr and "v1dd2026" in p.stderr
+
+
+def test_fmosetup_pointcharge_needs_a_target(tmp_path):
+    _droplets(tmp_path, "sys", range(2))
+    p = _run(FMOSETUP, ["--frames", "0:1", "--pointcharge", "NA", "1",
+                        "--show"], tmp_path)
+    assert p.returncode == 1
+    assert "--target" in p.stderr

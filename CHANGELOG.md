@@ -12,6 +12,8 @@
   `&TYPEFRAG` は `&TYPFRAG` と書く。以前の mkinp が `&FRAGPAIR` に残した `&TYPEFRAG` の行は除く
 - `-pc RES CHARGE`: `PointCharge='RES=CHARGE'` と `Rsolv` の `RES=0.0`。点電荷を読む版 (`v1dd2024pc`・`v1dd2026`) でだけ通る。
   `v1dd2026` は `&MCP` の後ろに `&RELPOT` を書き、`&MCP` だけに中身があれば `&RELPOT` に写す
+- tips/md-fmo `3_fmosetup.sh`: `--target <版>` で各フレームの `.inp` も書く。`--pointcharge <res> <charge>` (繰り返し可) は
+  generateajf の `-pc` に渡す。付けないときの ajf は今までと同じ (EGFR の 2 構造で一致)
 
 ### Added — tips/md-fmo: `1_trajsep.sh` と `3_fmosetup.sh` の引数 (配布対象外)
 
