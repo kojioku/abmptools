@@ -257,19 +257,17 @@ near の端のイオン (`ion_edge`) は 0・1・0・0・2 個 (溶質から 3.6
 
 ### 点電荷で FMO に渡すとき (`3_fmosetup.sh --pointcharge`、点電荷の版が固まってから)
 
-点電荷の版は直している途中なので、ここは版が固まるまでの覚え書き。入力の書き出しまでは今も使えるが、
+ここは、点電荷で流す ABINIT-MP の版が決まるまでの覚え書き。入力の書き出しまでは今も使えるが、
 本計算には流さない。
 
-- 版: 点電荷を読む版の `--target` を選ぶ (`python -m abmptools.ajf2inp --list`)。本計算には
-  点電荷に対応した V1DD2026 系の新しい版を使う。古いビルドには、全エネルギーとログの IFIE は正しいが、
-  cpf に書く点電荷の対の値が壊れているものがある。cpf を IFIE の解析に使うなら版を確かめる
+- 版: 点電荷を読む版の `--target` を選ぶ (`python -m abmptools.ajf2inp --list`)。点電荷を含む値
+  (ログ・cpf) は、使う ABINIT-MP の版の説明を確かめてから使う
 - 書き方: `PointCharge='<残基名>=<電荷>'` と `Rsolv='<残基名>=0.0'` の組 (`--pointcharge` が両方を書く)。
   同じ残基名のイオンが何個あっても 1 つでよい。2 種類以上の残基を並べる書き方 (`'NA=1,CL=-1'`) は
   まだ確かめられていないので、`ajf2inp` / `generateajf` が警告を出す。並べたときはログの
   `## Point Charge Approximation` の節に全部のイオンが正しい電荷で並ぶかを毎回確かめる
 - 成否: `## FMO TOTAL ENERGY` の有無で決める。入力の誤りでもログの末尾は `ABINIT-MP DONE`
-- 使える値: 全エネルギー・HF-IFIE・MP2-IFIE (点電荷を含む対の MP2 の相関の項は 0)。PIEDA の表の
-  点電荷を含む行と、`CHARGE OF MOLECULE` (分割の表の Charge の欄も) は使わない (値が版と条件で変わる)
+- 使う値: 全エネルギーと HF-IFIE・MP2-IFIE (点電荷を含む対の MP2 の相関の項は 0)
 - 電荷の検査: (1) `## Point Charge Approximation` の節の原子の数と電荷が入力のイオンと合う、
   (2) `NUMBER OF FRAGMENTS` の下の表で点電荷のフラグメントが `Elec. 0`、(3) イオンどうしの対の
   HF-IFIE が q1q2/r (hartree、r は bohr) と合う
