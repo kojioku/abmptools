@@ -414,6 +414,41 @@ e.g.) `python -m abmptools.generateajf -c 1eo8-ff14sb-xxxps-renamed.pdb -cmm -me
                             manual table
       -bsse, --bsse         bsse
                             BSSE計算フラグ
+      -t TARGET, --target TARGET
+                            ajf に加えて、この版の ABINIT-MP にそのまま渡せる .inp も書く
+                            (rev22, rev23, v1dd2024, v1dd2024pc, v1dd2026, v2rev8)
+      -pc RES CHARGE, --pointcharge RES CHARGE
+                            残基 RES を点電荷 CHARGE で置き換える (PointCharge='RES=CHARGE')。
+                            Rsolv に RES=0.0 も足す (-rs で RES を指定していればそちらを使う)。繰り返し可
+
+#### 版ごとの入力 (.inp) の書き出し
+- ABINIT-MP は namelist の群を版ごとに決まった順に読む。読む群が無いか順が違うと、そこで読むのを止め、
+  エネルギーを出さずに終了コード 0 と `ABINIT-MP DONE` で終わる。ajf は版によらない形なので、
+  `--target` を付けると、その版の群を全部、その版の順に書いた `.inp` も書く (mkinp の段が要らない)
+- `--target` を付けないときは今までどおり ajf だけを書く。`-ajfv` を省くと `--target` の版に合う値になる。
+  合わない `-ajfv` を渡すと止まる
+- 版の一覧は `python -m abmptools.ajf2inp --list`
+
+| `--target` | 版 | 群の違い |
+|---|---|---|
+| `rev22` | Open Ver.1 Rev.22 | — |
+| `rev23` | Open Ver.1 Rev.23 | — |
+| `v1dd2024` | V1DD2024 | — |
+| `v1dd2024pc` | V1DD2026 より前の点電荷のビルド (`&MCP` を読む) | — (`PointCharge` 可) |
+| `v1dd2026` | V1DD2026 | `&MCP` の後ろに `&RELPOT` (`PointCharge` 可) |
+| `v2rev8` | Ver.2 Rev.8 | `&EXPROP`・`&COUPLING` |
+
+既にある ajf は `ajf2inp` で変換する:
+
+    python -m abmptools.ajf2inp --target v1dd2026 a.ajf [b.ajf ...]   # a.inp ...
+    python -m abmptools.ajf2inp --like run.log a.ajf                  # 版をログから
+
+- `--like` は、流す実行ファイルで一度流したログ (失敗したものでもよい) の `READ NAMELIST` の並びから版を選ぶ。
+  見出しの版名とビルドの読む群が一致しないことがあるため
+- 版の読まない群に中身があると、黙って落とさずに止まる (終了コード 1、どの版なら読むかを示す)。中身の無い群は書かない
+- `PointCharge` は、点電荷を読む版 (`v1dd2024pc`・`v1dd2026`) でしか通さない
+- `v1dd2026` で `&MCP` に中身があり `&RELPOT` が無いときは、`&MCP` を `&RELPOT` にも写す
+- `&TYPEFRAG` は ABINIT-MP の読む名前 `&TYPFRAG` で書く。群の外の注釈 (`!` で始まる行) は書かない
 
 #### サンプル
 - sample/generateajf

@@ -6,6 +6,8 @@ import ast
 import abmptools as ampt
 import os
 import argparse
+import sys
+from abmptools import ajf2inp
 
 def get_args():
     """コマンドライン引数を解析する。"""
@@ -40,8 +42,27 @@ def get_args():
                         )
 
     parser.add_argument('-ajfv', '--ajfversion',
-                        help='ajf version',
-                        default='rev23'
+                        help='ajf version (default rev23; with --target, '
+                             'the version that target needs)',
+                        default=None
+                        )
+
+    parser.add_argument('-t', '--target',
+                        help='also write a .inp that this ABINIT-MP version '
+                             'reads as it is (no mkinp step): '
+                             + ', '.join(ajf2inp.TARGETS)
+                             + '. See python -m abmptools.ajf2inp --list',
+                        choices=list(ajf2inp.TARGETS),
+                        default=None
+                        )
+
+    parser.add_argument('-pc', '--pointcharge',
+                        help='treat residue RES as a point charge CHARGE '
+                             "(PointCharge='RES=CHARGE'; also adds "
+                             "Rsolv RES=0.0). Repeatable",
+                        nargs=2,
+                        metavar=('RES', 'CHARGE'),
+                        action='append',
                         )
 
     parser.add_argument('-np', '--npro',
@@ -156,6 +177,24 @@ def get_args():
 
     # get args
     args = parser.parse_args()
+    if args.target:
+        need = ajf2inp.TARGETS[args.target]['ajfv']
+        if args.ajfversion is None:
+            args.ajfversion = need
+        elif args.ajfversion != need:
+            parser.error('-ajfv %s does not fit --target %s (it needs -ajfv %s)'
+                         % (args.ajfversion, args.target, need))
+        if args.pointcharge and not ajf2inp.TARGETS[args.target]['pointcharge']:
+            parser.error('--target %s has no point-charge approximation; '
+                         'use one of: %s' % (args.target, ', '.join(
+                             t for t, s in ajf2inp.TARGETS.items()
+                             if s['pointcharge'])))
+    elif args.ajfversion is None:
+        args.ajfversion = 'rev23'
+    if args.pointcharge:
+        named = {r[0] for r in (args.rsolv or [])}
+        args.rsolv = (args.rsolv or []) + [
+            [res, '0.0'] for res, _ in args.pointcharge if res not in named]
     return args
 
 
@@ -180,6 +219,8 @@ def main():
     print('memory', args.memory)
     print('ligand charge', args.ligandcharge)
     print('rsolv', args.rsolv)
+    print('pointcharge', args.pointcharge)
+    print('target', args.target)
     print('manual', args.manual)
     print('bsse', args.bsse)
     print('mldat', args.mldat)
@@ -208,6 +249,7 @@ def main():
     aobj.memory = args.memory
     aobj.ligchg = args.ligandcharge
     aobj.rsolv = args.rsolv
+    aobj.pointcharge = args.pointcharge
     aobj.bsseflag = args.bsse
     aobj.disp = args.disp
     aobj.es_resp = args.es_resp
@@ -284,6 +326,18 @@ def main():
     else:
         aobj.mldatname = "'" + fname + "limit" + str(aobj.mllimit) + ".mldat'"
     aobj.saveajf(ajfname)
+
+    if args.target:
+        notes = []
+        try:
+            inpname = ajf2inp.write_inp(ajfname, args.target, notes=notes)
+        except ajf2inp.Ajf2InpError as e:
+            sys.exit('generateajf: cannot write the .inp for %s: %s'
+                     % (args.target, e))
+        print('inp (%s):' % args.target, inpname)
+        for n in notes:
+            if not n.startswith('&TYPEFRAG'):
+                print('  note:', n)
 
 
     '''

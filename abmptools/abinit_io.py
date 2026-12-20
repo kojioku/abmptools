@@ -76,6 +76,7 @@ class abinit_io(mi):
         self.resp = True
         self.ligchg = None
         self.rsolv = None
+        self.pointcharge = None
         self.mldatfrag = False
         self.mldatname = None
         self.mllimit = None
@@ -318,6 +319,12 @@ MaxSCCenergy=5.0E-7
             logger.debug(rsolvstr)
             ajf_body += rsolvstr + """
 """
+
+        if self.pointcharge:
+            pcstr = "PointCharge='" + ','.join(
+                str(r) + '=' + str(c) for r, c in self.pointcharge) + "'"
+            logger.debug(pcstr)
+            ajf_body += pcstr + "\n"
 
         if self.cmmflag:
             ajf_body += """Dimer_es_multipole='YES'
