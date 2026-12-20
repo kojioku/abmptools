@@ -11,6 +11,10 @@
 - 違う `--ions` で続きから流すと止まる (`--redo-from arrange` で作り直す)
 - `check_contact.py`: イオンを水和殻の判定に入れず、`ions=` と `ion_far=` を表示する。遠いイオンが空隙 25〜31 Å の NG になっていた
 - イオンの無い系の結果は変わらない
+- `--ions image` は比較用と明記し、実行時に警告を出す (遠いイオンの電荷が遮蔽なしで溶質にかかる)
+- `check_contact.py --strip` (台本は渡す): 水和殻が液滴の端にかかるイオンの数 `ion_edge=` を表示する
+- `ajf2inp` / `generateajf -pc`: 2 種類以上の残基を並べた `PointCharge` に警告 (未確認の書き方、ログの `## Point Charge Approximation` の節で確かめる)
+- README: 点電荷で FMO に渡すときの版・成否の判定・使える値・電荷の検査
 
 ### Added — generateajf `--target` / `-pc` と `abmptools.ajf2inp`: 版ごとにそのまま流せる `.inp`
 
