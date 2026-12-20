@@ -47,7 +47,14 @@ mobilemask=":WAT"
 # --- 液滴の切り出し ---------------------------------------------------
 maskinfo="1-324"          # 液滴に残す溶質の残基レンジ         --solute
 stripdist="6.0"           # 溶質からこの距離 [A] 以内の水を残す --strip
-retainedions="|:NA+|:NA|:Na+|:CL|:Cl-"    # 液滴に残すイオン
+# --- イオン (判断 213) -------------------------------------------------
+#   near : 溶質から stripdist 以内のイオンだけ残す (水と同じ判定)。mobile に
+#          イオンが無ければ足す (足さないと周期像の選び直しから外れる)
+#   image: 全部のイオンを、溶質に最も近い周期像に寄せて残す (autoimage の fixed)
+#   none : 全部除く (液滴にイオンを入れない)
+#   イオンの無い系では 3 つとも同じ結果。                      --ions
+ionmode="near"
+ionnames="NA+ NA Na+ K+ K CL Cl- CL-"   # イオンとみなす残基名      --ion-names
 
 # --- 処理するフレーム -------------------------------------------------
 pdb_snum=0                # 開始              --frames 0:4:1 でまとめて指定可
@@ -61,6 +68,7 @@ fitmask=":1-323@CA"
 # --- その他 -----------------------------------------------------------
 tgtindexname="solute"     # -n の index ファイル内のグループ名
 minscript=min_aftermd.mdp # minimize の mdp                        --mdp
+                          # (prmtop にイオンがあり --mdp を渡さなければ min_aftermd_pme.mdp)
 optomp=${OPT_THREADS:-4}  # minimize のスレッド数 (共有ノードでは控えめに) -t
 PYTHON=${PYTHON:-}        # 検証に使う python (空なら自動で探す)
 
@@ -93,6 +101,10 @@ usage: 2_optmask-frame.sh -n <index.ndx> -p <topol.top> -f <traj> [options]
   --mobile <mask>     詰め直す溶媒             既定 :WAT
   --solute <range>    液滴に残す溶質のレンジ   例 1-324
   --strip  <A>        溶質から何 A の水を残すか 既定 6.0
+  --ions <near|image|none>  イオンの残し方 (既定 near)。near: 溶質から --strip
+                      以内だけ / image: 全部を溶質に最も近い周期像に寄せて /
+                      none: 全部除く。イオンの無い系ではどれも同じ
+  --ion-names "<名前 …>"  イオンとみなす残基名 (既定 "NA+ NA Na+ K+ K CL Cl- CL-")
   --frames <s:e[:i]>  処理するフレーム番号     例 0:4:1
   --fit    <mask>     向きを揃える基準 (既定 :1-323@CA)
   --nofit             向きを揃えない (dofit=0)
@@ -115,6 +127,7 @@ if [ $# = 0 ]; then
 fi
 
 solindex=""; grotop=""; traj=""
+_mdp_given=0
 fragspec=""         # 空なら anchor/fixed から導出する (下記 derive_fragspec)
 mode="run"          # run | check
 redo_from=""        # "" | minimize | arrange
@@ -125,7 +138,15 @@ do
         -p) grotop=${2:-};   shift 2;;
         -f) traj=${2:-};     shift 2;;
         -t) optomp=${2:-};   shift 2;;
-        --mdp)    minscript=${2:-}; shift 2;;
+        --mdp)    minscript=${2:-}; _mdp_given=1; shift 2;;
+        --ions)
+            ionmode=${2:-}
+            case "$ionmode" in
+                near|image|none) ;;
+                *) echo "--ions は near / image / none のどれか。" >&2; usage;;
+            esac
+            shift 2;;
+        --ion-names) ionnames=${2:-}; shift 2;;
         --anchor) anchormask=${2:-}; shift 2;;
         --fixed)  fixedmask=${2:-};  shift 2;;
         --mobile) mobilemask=${2:-}; shift 2;;
@@ -177,6 +198,76 @@ fi
 headbuf=${traj%.*}
 head=${headbuf##*/}
 prmtop=${grotop%.*}.prmtop
+
+# ---------------------------------------------------------------- ions
+#
+# prmtop にあるイオンの残基名と数を調べ、--ions に合わせて次を決める (判断 213)。
+#   - 最小化の mdp: イオンを残した系は中性なので PME (--mdp を渡せばそれ)
+#   - autoimage の mobile / fixed: near ではイオンを mobile に入れる。入れないと
+#     周期像の選び直しから外れ、箱の反対側の像のまま距離の判定にかかる
+#   - 液滴のマスク
+# prmtop がまだ無い (--status だけ見る) ときは決めない。
+ions_found=""      # "NA:7 CL:2" の形
+ionlist=""         # cpptraj の残基名の並び "NA,CL"
+if [ -s "$prmtop" ]; then
+    _labels=" $(awk '/^%FLAG RESIDUE_LABEL/{f=1; next}
+         f && /^%FORMAT/{next}
+         f && /^%FLAG/{exit}
+         f { for (i = 1; i + 3 <= length($0); i += 4) {
+                 v = substr($0, i, 4); gsub(/ /, "", v)
+                 if (v != "") printf "%s ", v
+             } }' "$prmtop")"
+    for _n in $ionnames; do
+        _c=$(printf '%s' "$_labels" | tr ' ' '\n' | grep -cxF -- "$_n" || true)
+        if [ "${_c:-0}" -gt 0 ]; then
+            ions_found="${ions_found} ${_n}:${_c}"
+            ionlist="${ionlist:+${ionlist},}${_n}"
+        fi
+    done
+fi
+ions_found=${ions_found# }
+
+# mobile に書かれた残基名 (":WAT,NA" -> "WAT NA")
+_mobile_names=$(printf '%s' "${mobilemask#:}" | tr ',' ' ')
+autofixed=${fixedmask}
+automobile=${mobilemask}
+ionnote=""
+if [ -n "$ionlist" ]; then
+    _missing=""; _present=""
+    for _n in ${ionlist//,/ }; do
+        case " ${_mobile_names} " in
+            *" ${_n} "*) _present="${_present:+${_present},}${_n}";;
+            *) _missing="${_missing:+${_missing},}${_n}";;
+        esac
+    done
+    case "$ionmode" in
+        near)
+            if [ -n "$_missing" ]; then
+                automobile="${mobilemask},${_missing}"
+                ionnote="[auto] mobile に ${_missing} を足した (イオンを周期像の選び直しに入れる)"
+            fi;;
+        image)
+            # イオンは fixed として溶質に最も近い像へ寄せる。mobile と両方に
+            # 入れると、どちらで動かすかが決まらない
+            autofixed="${fixedmask}|:${ionlist}"
+            if [ -n "$_present" ]; then
+                automobile=":$(printf '%s' "${_mobile_names}" | tr ' ' '\n' |
+                    grep -vxF -f <(printf '%s\n' ${_present//,/ }) | paste -sd, -)"
+                ionnote="[auto] mobile から ${_present} を外した (image ではイオンを fixed で寄せる)"
+            fi;;
+    esac
+    if [ "$_mdp_given" = 0 ]; then
+        minscript=min_aftermd_pme.mdp
+        if [ ! -s "$minscript" ] && [ -s "${selfdir}/${minscript}" ]; then
+            minscript="${selfdir}/${minscript}"
+        fi
+    fi
+fi
+case "$ionmode" in
+    near)  dropletmask="(:${maskinfo}<:${stripdist})";;
+    image) dropletmask="(:${maskinfo}<:${stripdist})${ionlist:+|:${ionlist}}";;
+    none)  dropletmask="(:${maskinfo}<:${stripdist})${ionlist:+&!:${ionlist}}";;
+esac
 
 # ---------------------------------------------------------------- python
 
@@ -472,7 +563,8 @@ cat <<SETTINGS
 --- 設定 ---
   anchor : ${anchormask}
   fixed  : ${fixedmask}
-  mobile : ${mobilemask}
+  mobile : ${automobile}
+  ions   : ${ionmode}  (prmtop のイオン: ${ions_found:-なし}${ions_found:+、autoimage の fixed: ${autofixed}})
   solute : ${maskinfo}  (液滴に残す水: 溶質から ${stripdist} A)
   frames : ${pdb_snum}..${pdb_enum} step ${pdb_interval}
   mdp    : ${minscript}
@@ -480,6 +572,7 @@ cat <<SETTINGS
   verify :${fragspec:- (anchor/fixed から決められないので --residues が要る)}
   threads: ${optomp}
 SETTINGS
+[ -n "$ionnote" ] && echo "$ionnote"
 
 # --status は何も実行しない。**prmtop も mdp も無い段階で状態を見たい**ので、
 # 下のファイル検査より前で返す。設定は上で出しているので、どの値で見ている
@@ -596,6 +689,13 @@ for i in $(seq $pdb_snum $pdb_interval $pdb_enum)
 do
     d=${head}_${i}_fmo
 
+    # 液滴はイオンの残し方で変わる。前の回と違う --ions で続きから流すと、
+    # 済んだフレームだけ前の残し方のまま混ざる
+    if [ -s "${d}/.ions" ] && [ "$(cat "${d}/.ions")" != "$ionmode" ] && ! redo_stage arrange; then
+        echo "ERROR: ${d} の液滴は --ions $(cat "${d}/.ions") で作ってある (今回は ${ionmode})。" >&2
+        echo "       作り直すなら --redo-from arrange を付ける。" >&2
+        exit 1
+    fi
     if stage_done "$d" arrange && ! redo_stage arrange; then
         echo "[skip] ${d} は arrange 済み"
         continue
@@ -659,16 +759,44 @@ rms ref fitref ${fitmask}"
     # 次の実行がそれを完成品として拾ってしまう。
     # (${d}_whole.pdb / ${d}_arranged.pdb は同じ段で作り直す中間物。前者は
     #  gmx が #file# として自動退避する)
-    cat > cpptraj_arrange.in <<EOF
+    if [ "$ionmode" = image ] && [ -n "$ionlist" ]; then
+        # autoimage の fixed は anchor の重心に近い像へ寄せるだけなので、
+        # イオンは向き揃えの前に、溶質の原子に最も近い像へ動かし直す
+        cat > cpptraj_image.in <<EOF
 parm ../${prmtop}
 trajin ${d}_whole.pdb
-autoimage anchor ${anchormask} fixed ${fixedmask} mobile ${mobilemask}
-${fitline}
-outtraj ${d}_arranged.pdb pdb
-mask (:${maskinfo}<:${stripdist})${retainedions} maskpdb ${d}_mask.pdb.tmp
+autoimage anchor ${anchormask} fixed ${autofixed} mobile ${automobile}
+outtraj ${d}_imaged.pdb pdb
 run
 quit
 EOF
+        cpptraj -i cpptraj_image.in
+        require "${d}_imaged.pdb" "cpptraj の autoimage が失敗した"
+        _py=$(find_python) || { echo "ERROR: --ions image には numpy と scipy の入った python が要る (PYTHON=...)" >&2; exit 1; }
+        PYTHONPATH="$(clean_pythonpath)" "$_py" "${selfdir}/nearest_image_ions.py" \
+            "${d}_imaged.pdb" "${d}_imaged_ions.pdb" --solute "${maskinfo}" --ions "${ionlist}"
+        require "${d}_imaged_ions.pdb" "nearest_image_ions.py が失敗した"
+        cat > cpptraj_arrange.in <<EOF
+parm ../${prmtop}
+trajin ${d}_imaged_ions.pdb
+${fitline}
+outtraj ${d}_arranged.pdb pdb
+mask ${dropletmask} maskpdb ${d}_mask.pdb.tmp
+run
+quit
+EOF
+    else
+        cat > cpptraj_arrange.in <<EOF
+parm ../${prmtop}
+trajin ${d}_whole.pdb
+autoimage anchor ${anchormask} fixed ${autofixed} mobile ${automobile}
+${fitline}
+outtraj ${d}_arranged.pdb pdb
+mask ${dropletmask} maskpdb ${d}_mask.pdb.tmp
+run
+quit
+EOF
+    fi
     cpptraj -i cpptraj_arrange.in
 
     # maskpdb はフレーム番号を付けて書く
@@ -702,6 +830,7 @@ EOF
     )
 
     # 液滴が出来てから記録する。落ちればマーカーは書かれず、次回やり直す。
+    printf '%s\n' "$ionmode" > "${d}/.ions"
     mark_done "$d" arrange
 done
 }
