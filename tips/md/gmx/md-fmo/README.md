@@ -75,7 +75,48 @@ PBC 再構成もそちらに寄せると一貫する。
 # 新: -pbc whole -> cpptraj autoimage anchor :A fixed :B+lig mobile :WAT -> mask
 ```
 
-## 系ごとの指定
+## 系ごとの指定 (1_trajsep.sh・3_fmosetup.sh)
+
+どちらも冒頭のブロックが配布物の系 (EGFR) の値を持ち、**引数で渡した値が優先される**。
+別の系・別のフレームで流すときに冒頭を書き換えなくてよい。`--show` は解決後の設定だけを出して、
+何もせずに終わる。
+
+```bash
+bash 1_trajsep.sh -f traj.xtc -s system.gro --group System --skip 50 --begin 10000
+bash ../3_fmosetup.sh --frames 0:100:1 --no-fugaku --np 4 --memory 3000 --show
+```
+
+| `1_trajsep.sh` | 意味 (冒頭の変数・既定) |
+|---|---|
+| `-n <ndx>` | 群の定義 (`index.ndx`) |
+| `--group <name>` | 切り出す群 (`sepindexname`、`!Ion`。イオンを残すなら `System`、番号も可) |
+| `--skip <n>` | n フレームごとに 1 枚 (`skipinterval`、100) |
+| `--begin` / `--end <ps>` | 使う時刻の範囲 (`gmx trjconv -b` / `-e`) |
+| `--out <dir>` | 置き先 (`gmxpdbs-foropt`) |
+
+| `3_fmosetup.sh` | 意味 (冒頭の変数) |
+|---|---|
+| `--template <pdb>` | 液滴の名前の型、番号の所を `xxx` に (`templatepdb`) |
+| `--frames <s:e[:i]>` / `--ndigits <n>` | ajf を作るフレームと番号の桁 (`starttime` `endtime` `interval` / `ndigits`) |
+| `--method` `--basis` `--memory` `--np` | `method` `basis` `memory` `np` |
+| `--fugaku` / `--no-fugaku` | `fgkflag`。`--no-fugaku` だけで投入の台本の既定も `runabfmogw.sh` になる |
+| `--runsh <file>` | 投入の台本 (`runsh`) |
+| `--sort <lig> <solv>` | `sortflag=true` `sortlig` `sortsolv` |
+| `--ligcharge <name> <charge>` | `Ligchargeflag=true` `ligand` `chgval` |
+
+実行の前に止まるもの (どれも以前は止まらず、後の段か投入の後で分かった):
+
+- **`1_trajsep.sh`**: `--group` の群が index に無い (名前の全体で照合し、ある群を並べる)。
+  以前は `trjconv` が対話の入力を読み切って落ちるか、別の群で切り出した
+- **`3_fmosetup.sh`**: 作るフレームの液滴が 1 つでも無い。`ajfserial` は名前を書き換えるだけなので、
+  液滴の無い ajf が出来ていた
+- **`3_fmosetup.sh` の液滴の名前の自動**: 冒頭の型 (`egfr-HYZ_pr_xxx_fmo_mask.pdb`) に当たる液滴が無く、
+  カレントの `*_<番号>_fmo_mask.pdb` の頭が 1 つに決まるときは、それに読み替えて表示する
+  (`[auto] templatepdb を ... に読み替えた`)。頭が 2 つ以上なら読み替えずに止まる
+
+切り出した `.gro` の番号は時刻ではなく、間引いた後の通し番号 (10 ps 保存・`--skip 100` なら番号 = ns)。
+
+## 系ごとの指定 (2_optmask-frame.sh)
 
 系ごとの値は **スクリプト冒頭を編集する**。実行はそのまま:
 

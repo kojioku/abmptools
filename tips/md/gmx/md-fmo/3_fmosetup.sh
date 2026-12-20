@@ -25,6 +25,129 @@ ligand='1H8'
 chgval=1
 ################
 
+# 冒頭の値が既定。コマンドラインで渡した値が優先される (2_optmask-frame.sh と同じ)。
+usage() {
+    cat >&2 <<'USAGE'
+usage: 3_fmosetup.sh [options]     (<head>-optedpdb/ の中で流す)
+
+系ごとの指定 (スクリプトを書き換えず、ここで渡せる):
+  --template <pdb>    液滴の名前の型。フレーム番号の所を xxx に
+                      (例 egfr-HYZ_pr_xxx_fmo_mask.pdb)。冒頭の型に当たる
+                      液滴が無く、カレントの *_<番号>_fmo_mask.pdb の頭が
+                      1 つに決まるときは、それを使う
+  --frames <s:e[:i]>  ajf を作るフレーム番号 (例 0:4:1)
+  --ndigits <n>       番号の桁数 (0 埋め。既定 1 = 埋めない)
+  --method <name>     既定 MP2
+  --basis  <name>     既定 6-31G*
+  --memory <MB>       1 プロセスあたり (既定 7000)
+  --np <n>            ajf の NP (既定 1)
+  --fugaku            富岳のバルクジョブの台本を作る (fgkflag=true)
+  --no-fugaku         4_batchrun.sh を作る (fgkflag=false。fmogw・計算サーバ)
+  --runsh <file>      投入の台本 (既定は --fugaku なら *bulk.sh、他は runabfmogw.sh)
+  --sort <lig> <solv> 溶媒の間に入ったリガンドを並べ替える (sortflag=true)
+  --ligcharge <name> <charge>  リガンドの電荷 (Ligchargeflag=true)
+  --show              何もせず、解決後の設定と使う液滴だけを表示する
+USAGE
+    exit 1
+}
+
+mode="run"
+_runsh_given=false
+while [ $# -gt 0 ]
+do
+    case $1 in
+        --template) templatepdb=${2:-}; _template_given=true; shift 2;;
+        --frames)
+            IFS=: read -r starttime endtime interval <<<"${2:-}"
+            interval=${interval:-1}
+            case "${starttime}${endtime}${interval}" in
+                *[!0-9]*|'') echo "--frames は s:e[:i] の形で。" >&2; usage;;
+            esac
+            shift 2;;
+        --ndigits) ndigits=${2:-}; shift 2;;
+        --method)  method=${2:-};  shift 2;;
+        --basis)   basis=${2:-};   shift 2;;
+        --memory)  memory=${2:-};  shift 2;;
+        --np)      np=${2:-};      shift 2;;
+        --fugaku)    fgkflag=true;  shift;;
+        --no-fugaku) fgkflag=false; shift;;
+        --runsh)   runsh=${2:-}; _runsh_given=true; shift 2;;
+        --sort)    sortflag=true; sortlig=${2:-}; sortsolv=${3:-}; shift 3;;
+        --ligcharge) Ligchargeflag=true; ligand=${2:-}; chgval=${3:-}; shift 3;;
+        --show) mode="show"; shift;;
+        -h|--help) usage;;
+        *) echo "unknown option: $1" >&2; usage;;
+    esac
+done
+
+for v in ndigits memory np; do
+    case "${!v}" in
+        *[!0-9]*|''|0) echo "--${v} は 1 以上の整数で (今: '${!v}')。" >&2; exit 1;;
+    esac
+done
+if [ "${interval}" = 0 ]; then
+    echo "--frames の間隔は 1 以上で。" >&2; exit 1
+fi
+
+# --no-fugaku / --fugaku だけを渡したときは、投入の台本の既定もそちらに合わせる。
+# 冒頭の runsh は富岳の名前なので、そのままだと fmogw の流れで富岳の台本を探す。
+if ! ${_runsh_given}; then
+    if "${fgkflag}"; then
+        case "${runsh}" in *bulk.sh) ;; *) runsh='setupv1dd2024-bulk.sh';; esac
+    else
+        case "${runsh}" in *bulk.sh) runsh='runabfmogw.sh';; esac
+    fi
+fi
+
+case "${templatepdb}" in
+    *xxx*) ;;
+    *) echo "--template には番号の所に xxx を入れる (今: '${templatepdb}')。" >&2; exit 1;;
+esac
+
+# 液滴の名前の型の自動。冒頭の型は配布物の系 (EGFR) の名前なので、別の系の
+# -optedpdb で流すと、どの液滴にも当たらないまま generateajf が落ちる。
+# 当たらず、カレントの液滴の頭が 1 つに決まるときだけ、それに読み替える。
+_frame_name() {  # $1 = 番号
+    printf "%s%0${ndigits}d%s" "${templatepdb%xxx*}" "$1" "${templatepdb##*xxx}"
+}
+if [ ! -f "$(_frame_name ${starttime})" ] && [ -z "${_template_given:-}" ]; then
+    _heads=$(ls -1 *_fmo_mask.pdb 2>/dev/null | sed -n 's/^\(.*_\)[0-9][0-9]*\(_fmo_mask\.pdb\)$/\1xxx\2/p' | sort -u)
+    if [ "$(printf '%s\n' "${_heads}" | grep -c .)" = 1 ]; then
+        echo "[auto] templatepdb を ${_heads} に読み替えた (冒頭は ${templatepdb})"
+        templatepdb=${_heads}
+    fi
+fi
+
+# 作るフレームの液滴が全部あるか。無いフレームがあっても ajfserial は名前を
+# 書き換えるだけなので、液滴の無い ajf が出来て投入の後で落ちる。
+_missing=""
+_n=0
+for i in $(seq ${starttime} ${interval} ${endtime}); do
+    _n=$((_n + 1))
+    f=$(_frame_name $i)
+    [ -f "$f" ] || _missing="${_missing} ${f}"
+done
+
+echo "--- 設定 ---"
+echo "  template : ${templatepdb}"
+echo "  frames   : ${starttime}..${endtime} step ${interval}  (${_n} 構造、番号の桁 ${ndigits})"
+echo "  method   : ${method}/${basis}  memory ${memory} MB  np ${np}"
+echo "  job      : $(${fgkflag} && echo '富岳 (バルクジョブ)' || echo '4_batchrun.sh')  runsh ${runsh}"
+${sortflag} && echo "  sort     : ${sortlig} を ${sortsolv} の前へ"
+${Ligchargeflag} && echo "  ligcharge: ${ligand} = ${chgval}"
+
+if [ -n "${_missing}" ]; then
+    echo "Error: 液滴が無いフレームがある:" >&2
+    for f in ${_missing}; do echo "    ${f}" >&2; done
+    echo "       --template / --frames / --ndigits を確かめる。ある液滴:" >&2
+    ls -1 *_fmo_mask.pdb 2>/dev/null | head -5 | sed 's/^/    /' >&2
+    exit 1
+fi
+
+if [ "${mode}" = "show" ]; then
+    exit 0
+fi
+
 namehead=${templatepdb%.pdb}
 
 # ジョブ投入スクリプトを探して手元へ持ってくる。
