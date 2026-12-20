@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added — tips/md-fmo: `1_trajsep.sh` と `3_fmosetup.sh` の引数 (配布対象外)
+
+- 冒頭のブロックは配布物の系 (EGFR) の値で、別の系では書き換えが要った。引数で渡した値が冒頭より優先される
+  (`2_optmask-frame.sh` と同じ)。`--show` で解決後の設定だけを出す
+  - `1_trajsep.sh`: `-n` `--group` `--skip` `--begin` `--end` `--out`
+  - `3_fmosetup.sh`: `--template` `--frames` `--ndigits` `--method` `--basis` `--memory` `--np` `--fugaku` / `--no-fugaku`
+    `--runsh` `--sort` `--ligcharge`
+- 引数を渡さなければ、出力は今までと同じ (EGFR の 5 構造で ajf・pdb・`4_batchrun.sh` の 12 ファイルがバイト単位で一致)
+- `1_trajsep.sh` は、群が index に無いと `trjconv` の前に止まる (ある群を並べる)。`trjconv` が失敗したら止まる。
+  prmtop・itp・mdp が無いときの `cp: cannot stat` は、次の段で要るものだけの注意に替えた
+- `3_fmosetup.sh` は、作るフレームの液滴が無いと止まる (以前は液滴の無い ajf が出来た)。冒頭の名前の型に当たる液滴が無く、
+  カレントの液滴の頭が 1 つに決まるときは、それに読み替える
+
 ## [2.22.0] - 2026-12-15
 
 ### Fixed — gro2udf の CLI: `.top` を `--from-top` なしで渡すと「It is not a UDF data file」で止まっていた
