@@ -213,6 +213,16 @@ def convert(text: str, target: str,
                     'use a target that has it: %s'
                     % (target, ', '.join(t for t, s in TARGETS.items()
                                          if s['pointcharge'])))
+    for line in found.get('FMOCNTRL', []):
+        key, _, val = line.partition('=')
+        if key.strip().upper() == 'POINTCHARGE':
+            res = [x for x in val.strip().strip("'\"").split(',') if x.strip()]
+            if len(res) > 1:
+                notes.append(
+                    'WARNING: PointCharge lists %d residues (%s); listing more '
+                    'than one residue is not yet verified. Check that the '
+                    '"## Point Charge Approximation" section of the log lists '
+                    'every ion with its charge' % (len(res), ','.join(res)))
     out: List[str] = []
     for name in order:
         out.append('&' + name)

@@ -74,7 +74,12 @@ def mindist(a, b):
     return cKDTree(b).query(a, k=1)[0].min()
 
 
-def check(path, groups, contact, hole, expect_water=True):
+#: イオンの第 1 水和殻の半径 (A)。Na+ の Na-O の第 1 極小はおよそ 3.2 A
+ION_SHELL = 3.2
+
+
+def check(path, groups, contact, hole, expect_water=True, strip=None,
+          shell=ION_SHELL):
     """液滴 1 つを判定する。(ok, 対の文字列, 水分子数, 空隙, 理由) を返す。
 
     「測れなかった」を合格にしないことが要点。空のグループも、水の無い液滴も、
@@ -135,11 +140,19 @@ def check(path, groups, contact, hole, expect_water=True):
 
     hole_ok = np.isnan(gap) or gap < hole
     # イオンは判定に使わず、数と溶質からの最も遠い距離だけを示す
+    # 端のイオン: 溶質からの距離 + 第 1 水和殻の半径が液滴の水の判定の距離
+    # (strip) を超えるもの。殻の一部が液滴の外にかかり、水が欠けうる
     ions = xyz[ision]
-    ionfar = float(cKDTree(sol).query(ions, k=1)[0].max()) \
-        if len(ions) and len(sol) else float('nan')
+    ionfar = float('nan')
+    ionedge = 0
+    if len(ions) and len(sol):
+        dion = cKDTree(sol).query(ions, k=1)[0]
+        ionfar = float(dion.max())
+        if strip is not None:
+            ionedge = int(np.sum(dion + shell > strip))
     return ((pair_ok and hole_ok and not problems),
-            ' '.join(pair_str), len(wo), gap, problems, len(ions), ionfar)
+            ' '.join(pair_str), len(wo), gap, problems, len(ions), ionfar,
+            ionedge)
 
 
 def main():
@@ -152,6 +165,9 @@ def main():
                          'FMO のフラグメント番号ではない')
     ap.add_argument('--contact', type=float, default=5.0,
                     help='接触とみなす最大距離 [A] (default: 5.0)')
+    ap.add_argument('--strip', type=float, default=None,
+                    help='液滴に残した水の溶質からの距離 (A)。渡すと、水和殻が液滴の'
+                         '端にかかるイオンの数 (ion_edge) を表示する')
     ap.add_argument('--hole', type=float, default=8.0,
                     help='水和殻の穴とみなす最大空隙 [A] (default: 8.0)')
     ap.add_argument('--allow-dry', action='store_true',
@@ -161,12 +177,15 @@ def main():
     groups = [parse_group(s) for s in args.residues]
     nbad = 0
     for path in args.pdb:
-        ok, pair_str, nwat, gap, problems, nion, ionfar = check(
+        ok, pair_str, nwat, gap, problems, nion, ionfar, ionedge = check(
             path, groups, args.contact, args.hole,
-            expect_water=not args.allow_dry)
+            expect_water=not args.allow_dry, strip=args.strip)
         name = path.split('/')[-1]
         note = ('  <- ' + ' / '.join(problems)) if problems else ''
         ionstr = (f'ions={nion:3d} ion_far={ionfar:5.1f} ' if nion else '')
+        if nion and args.strip is not None:
+            ionstr += f'ion_edge={ionedge:2d} '
+
         print(f'{name:45s} {pair_str:40s} '
               f'water={nwat:6d} max_gap={gap:6.2f}  {ionstr}'
               f'{"OK" if ok else "*** NG ***"}{note}')

@@ -104,7 +104,7 @@ bash ../3_fmosetup.sh --frames 0:100:1 --no-fugaku --np 4 --memory 3000 --show
 | `--sort <lig> <solv>` | `sortflag=true` `sortlig` `sortsolv` |
 | `--ligcharge <name> <charge>` | `Ligchargeflag=true` `ligand` `chgval` |
 | `--target <版>` | 各フレームの ajf の隣に、その版の ABINIT-MP にそのまま渡せる `.inp` も書く (`target`。`python -m abmptools.ajf2inp --list` で一覧。mkinp の段が要らない) |
-| `--pointcharge <res> <charge>` | 残基を点電荷にする (`PointCharge` と `Rsolv` の `res=0.0`、繰り返し可、`pointcharge`)。点電荷を読む版の `--target` と組で使う |
+| `--pointcharge <res> <charge>` | 残基を点電荷にする (`PointCharge` と `Rsolv` の `res=0.0`、繰り返し可、`pointcharge`)。点電荷を読む版の `--target` と組で使う。**点電荷の版が固まるまでは本計算に使わない** (下の「点電荷で FMO に渡すとき」) |
 
 実行の前に止まるもの (どれも以前は止まらず、後の段か投入の後で分かった):
 
@@ -213,8 +213,14 @@ prmtop の `%FLAG RESIDUE_LABEL` に `--ion-names` の残基があるときだ�
 | `--ions` | 液滴のイオン | autoimage | 
 |---|---|---|
 | `near` (既定) | 溶質から `--strip` Å 以内のイオンだけ (水と同じ判定) | イオンを `mobile` に入れる。無ければ `[auto]` で足す |
-| `image` | 全部。各イオンを溶質の原子に最も近い周期像へ寄せる | イオンを `fixed` に入れ、続けて `nearest_image_ions.py` で像を選び直す (向き揃えの前) |
+| `image`（比較用） | 全部。各イオンを溶質の原子に最も近い周期像へ寄せる | イオンを `fixed` に入れ、続けて `nearest_image_ions.py` で像を選び直す (向き揃えの前) |
 | `none` | なし (全部除く) | 今の `mobile` のまま |
+
+> **今の本計算は点電荷なしの道で流す。** 液滴にイオンを入れる `near`・`image` は、イオンを点電荷として
+> FMO に渡す道 (`3_fmosetup.sh --pointcharge`) と組で使うもので、**点電荷の版が固まってから**使う。
+> それまでは、イオンを抜いた top で流す道か、`--ions none` (イオンを残した系を PME で最小化し、液滴から
+> イオンを全部除く) を使う。`near` は既定のままなので、イオンを残した系では `--ions none` を明示する。
+> どちらも FMO の入力にイオンは入らず、`--pointcharge` は要らない
 
 - **mobile の検査**: イオンが `mobile` にも `fixed` にも無いと、周期像の選び直しから外れ、
   箱の反対側の像のまま距離の判定にかかる。`near` では足し、`image` では `mobile` から外して `fixed` に移す
@@ -227,8 +233,13 @@ prmtop の `%FLAG RESIDUE_LABEL` に `--ion-names` の残基があるときだ�
   なくなるので、今までどおり `min_aftermd.mdp` (カットオフ 3.6 nm)
 - **途中で `--ions` を変えたとき**: 液滴はフレームのディレクトリに残し方 (`.ions`) を記録する。違う `--ions` で
   続きから流すと止まる。作り直すなら `--redo-from arrange` (最小化はやり直さない)
+- **image は比較用**: 寄せたイオンは MD の中の位置 (周りの水と一緒) を表さず、水に囲まれない電荷が
+  溶質に遮蔽なしのクーロン場をかける (1 価の電荷が 20 Å 先から電荷 −5 の溶質にかける静電はおよそ
+  80 kcal/mol)。点電荷で FMO に渡す本計算には near を使う。image を選ぶと実行時に警告が出る
 - **検証**: `check_contact.py` はイオンを溶質にも水にも数えず、`ions=` (数) と `ion_far=`
-  (溶質から最も遠いイオンの距離) を表示するだけにした。以前は遠いイオンが「周りに水の無い溶質の原子」として
+  (溶質から最も遠いイオンの距離) を表示するだけにした。`--strip` を渡すと (この台本は渡す)、
+  `ion_edge=` (溶質からの距離 + 第 1 水和殻の半径 3.2 Å が `--strip` を超えるイオンの数。殻が液滴の端に
+  かかり、水が欠けうる) も出す。near でも端のイオンは裸の電荷に近いので、数を見てから使う。以前は遠いイオンが「周りに水の無い溶質の原子」として
   水和殻の空隙に入り、EGFR で 25〜31 Å の NG になっていた
 
 EGFR + HYZ (Na+ 7、5 フレーム、4 スレッド) での結果:
@@ -239,8 +250,29 @@ EGFR + HYZ (Na+ 7、5 フレーム、4 スレッド) での結果:
 | image | 7 (最も遠いもので 13.5〜34.5 Å) | 5/5 OK | arrange だけで数秒 |
 | none | 0 | 5/5 OK | arrange だけで数秒 |
 
+near の端のイオン (`ion_edge`) は 0・1・0・0・2 個 (溶質から 3.6〜5.5 Å のもの)。
+
 `none` と、イオンを抜いた top で流す道は、同じ液滴にはならない。前者はイオンを残した中性の系を PME で最小化し、
 後者はイオンの無い (中性でない) 系をカットオフで最小化するため、溶質と水の座標が少し違う。
+
+### 点電荷で FMO に渡すとき (`3_fmosetup.sh --pointcharge`、点電荷の版が固まってから)
+
+点電荷の版は直している途中なので、ここは版が固まるまでの覚え書き。入力の書き出しまでは今も使えるが、
+本計算には流さない。
+
+- 版: 点電荷を読む版の `--target` を選ぶ (`python -m abmptools.ajf2inp --list`)。本計算には
+  点電荷に対応した V1DD2026 系の新しい版を使う。古いビルドには、全エネルギーとログの IFIE は正しいが、
+  cpf に書く点電荷の対の値が壊れているものがある。cpf を IFIE の解析に使うなら版を確かめる
+- 書き方: `PointCharge='<残基名>=<電荷>'` と `Rsolv='<残基名>=0.0'` の組 (`--pointcharge` が両方を書く)。
+  同じ残基名のイオンが何個あっても 1 つでよい。2 種類以上の残基を並べる書き方 (`'NA=1,CL=-1'`) は
+  まだ確かめられていないので、`ajf2inp` / `generateajf` が警告を出す。並べたときはログの
+  `## Point Charge Approximation` の節に全部のイオンが正しい電荷で並ぶかを毎回確かめる
+- 成否: `## FMO TOTAL ENERGY` の有無で決める。入力の誤りでもログの末尾は `ABINIT-MP DONE`
+- 使える値: 全エネルギー・HF-IFIE・MP2-IFIE (点電荷を含む対の MP2 の相関の項は 0)。PIEDA の表の
+  点電荷を含む行と、`CHARGE OF MOLECULE` (分割の表の Charge の欄も) は使わない (値が版と条件で変わる)
+- 電荷の検査: (1) `## Point Charge Approximation` の節の原子の数と電荷が入力のイオンと合う、
+  (2) `NUMBER OF FRAGMENTS` の下の表で点電荷のフラグメントが `Elec. 0`、(3) イオンどうしの対の
+  HF-IFIE が q1q2/r (hartree、r は bohr) と合う
 
 ## 向き揃え (dofit)
 

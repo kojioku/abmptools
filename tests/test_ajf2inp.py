@@ -129,6 +129,18 @@ def test_pointcharge_kept_on_targets_with_it(target):
     assert "  PointCharge='NA1=1'\n" in convert(ajf, target)
 
 
+def test_pointcharge_with_two_residues_warns():
+    notes = []
+    convert(AJF.replace("FMO='ON'", "FMO='ON'\nPointCharge='NA=1,CL=-1'"),
+            'v1dd2026', notes)
+    assert any(n.startswith('WARNING: PointCharge lists 2 residues (NA,CL=-1')
+               or 'lists 2 residues' in n for n in notes)
+    notes = []
+    convert(AJF.replace("FMO='ON'", "FMO='ON'\nPointCharge='NA=1'"),
+            'v1dd2026', notes)
+    assert not any('residues' in n for n in notes)
+
+
 def test_duplicate_group_stops():
     with pytest.raises(Ajf2InpError, match='twice'):
         convert(AJF + '\n&BASIS\n/\n', 'rev23')

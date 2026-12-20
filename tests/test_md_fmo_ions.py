@@ -171,6 +171,27 @@ def test_check_contact_leaves_far_ions_out_of_the_hydration_gap(tmp_path):
     assert "1/1 OK" in p.stdout
 
 
+def test_check_contact_counts_ions_at_the_droplet_edge(tmp_path):
+    # 溶質の端 (x=3) から 4 A の Na+: 4 + 3.2 > 6 で端、2 A なら殻は液滴の中
+    for x, edge in ((7.0, 1), (5.0, 0)):
+        pdb = tmp_path / "x_fmo_mask.pdb"
+        _droplet(pdb, far_ion=x)
+        p = subprocess.run([sys.executable, CHECKER, "--strip", "6.0", str(pdb)],
+                           capture_output=True, text=True)
+        assert "ion_edge= %d" % edge in p.stdout, p.stdout
+    p = subprocess.run([sys.executable, CHECKER, str(pdb)],
+                       capture_output=True, text=True)
+    assert "ion_edge" not in p.stdout          # --strip が無ければ出さない
+
+
+def test_image_mode_warns_that_it_is_for_comparison(tmp_path):
+    p = _status(tmp_path, SOLUTE + ["NA"] * 2 + ["WAT"] * 5, "--ions", "image")
+    assert p.returncode == 0, p.stderr
+    assert "--ions image は比較用" in p.stderr
+    p = _status(tmp_path, SOLUTE + ["NA"] * 2 + ["WAT"] * 5)
+    assert "比較用" not in p.stderr
+
+
 # ---- nearest_image_ions.py ----------------------------------------------
 
 HELPER = os.path.join(HERE, "nearest_image_ions.py")

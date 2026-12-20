@@ -573,6 +573,10 @@ cat <<SETTINGS
   threads: ${optomp}
 SETTINGS
 [ -n "$ionnote" ] && echo "$ionnote"
+if [ "$ionmode" = image ] && [ -n "$ionlist" ]; then
+    echo "WARNING: --ions image は比較用。水に囲まれない遠いイオンの電荷が遮蔽なしで溶質にかかり、" >&2
+    echo "         IFIE を大きく動かしうる。点電荷で FMO に渡す本計算には near (既定) を使う" >&2
+fi
 
 # --status は何も実行しない。**prmtop も mdp も無い段階で状態を見たい**ので、
 # 下のファイル検査より前で返す。設定は上で出しているので、どの値で見ている
@@ -886,4 +890,4 @@ UNVERIFIED
 fi
 
 PYTHONPATH="$(clean_pythonpath)" "${PYTHON}" "${checker}" ${fragspec} \
-    "${head}"-optedpdb/*_fmo_mask.pdb
+    --strip "${stripdist}" "${head}"-optedpdb/*_fmo_mask.pdb
