@@ -104,7 +104,7 @@ bash ../3_fmosetup.sh --frames 0:100:1 --no-fugaku --np 4 --memory 3000 --show
 | `--sort <lig> <solv>` | `sortflag=true` `sortlig` `sortsolv` |
 | `--ligcharge <name> <charge>` | `Ligchargeflag=true` `ligand` `chgval` |
 | `--target <版>` | 各フレームの ajf の隣に、その版の ABINIT-MP にそのまま渡せる `.inp` も書く (`target`。`python -m abmptools.ajf2inp --list` で一覧。mkinp の段が要らない) |
-| `--pointcharge <res> <charge>` | 残基を点電荷にする (`PointCharge` と `Rsolv` の `res=0.0`、繰り返し可、`pointcharge`)。点電荷を読む版の `--target` と組で使う |
+| `--pointcharge <res> <charge>` | 残基を点電荷にする (`PointCharge` と `Rsolv` の `res=0.0`、繰り返し可、`pointcharge`)。点電荷を読む版の `--target` と組で使う。**点電荷の版が固まるまでは本計算に使わない** (下の「点電荷で FMO に渡すとき」) |
 
 実行の前に止まるもの (どれも以前は止まらず、後の段か投入の後で分かった):
 
@@ -216,6 +216,12 @@ prmtop の `%FLAG RESIDUE_LABEL` に `--ion-names` の残基があるときだ�
 | `image`（比較用） | 全部。各イオンを溶質の原子に最も近い周期像へ寄せる | イオンを `fixed` に入れ、続けて `nearest_image_ions.py` で像を選び直す (向き揃えの前) |
 | `none` | なし (全部除く) | 今の `mobile` のまま |
 
+> **今の本計算は点電荷なしの道で流す。** 液滴にイオンを入れる `near`・`image` は、イオンを点電荷として
+> FMO に渡す道 (`3_fmosetup.sh --pointcharge`) と組で使うもので、**点電荷の版が固まってから**使う。
+> それまでは、イオンを抜いた top で流す道か、`--ions none` (イオンを残した系を PME で最小化し、液滴から
+> イオンを全部除く) を使う。`near` は既定のままなので、イオンを残した系では `--ions none` を明示する。
+> どちらも FMO の入力にイオンは入らず、`--pointcharge` は要らない
+
 - **mobile の検査**: イオンが `mobile` にも `fixed` にも無いと、周期像の選び直しから外れ、
   箱の反対側の像のまま距離の判定にかかる。`near` では足し、`image` では `mobile` から外して `fixed` に移す
   (両方にあると、どちらで動かすかが決まらない)。どちらも設定の表示に `[auto]` の行が出る
@@ -249,7 +255,10 @@ near の端のイオン (`ion_edge`) は 0・1・0・0・2 個 (溶質から 3.6
 `none` と、イオンを抜いた top で流す道は、同じ液滴にはならない。前者はイオンを残した中性の系を PME で最小化し、
 後者はイオンの無い (中性でない) 系をカットオフで最小化するため、溶質と水の座標が少し違う。
 
-### 点電荷で FMO に渡すとき (`3_fmosetup.sh --pointcharge`)
+### 点電荷で FMO に渡すとき (`3_fmosetup.sh --pointcharge`、点電荷の版が固まってから)
+
+点電荷の版は直している途中なので、ここは版が固まるまでの覚え書き。入力の書き出しまでは今も使えるが、
+本計算には流さない。
 
 - 版: 点電荷を読む版の `--target` を選ぶ (`python -m abmptools.ajf2inp --list`)。本計算には
   点電荷に対応した V1DD2026 系の新しい版を使う。古いビルドには、全エネルギーとログの IFIE は正しいが、
