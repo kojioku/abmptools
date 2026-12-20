@@ -91,6 +91,13 @@ Specify the version when generating AJF files:
 python -m abmptools.generateajf -i protein.pdb -ajfv v2rev8
 ```
 
+To also write an input that a given build reads as it is (no `mkinp` step),
+use `--target` (`rev22`, `rev23`, `v1dd2024`, `v1dd2024pc`, `v1dd2026`,
+`v2rev8`); `-ajfv` then follows the target. For an existing ajf use
+`python -m abmptools.ajf2inp --target <version> x.ajf`, or `--like <log>` to
+take the version from a log of the build. A group the version does not read
+stops the conversion when it has content, instead of being dropped.
+
 ## How do I handle nucleic acid systems?
 
 Nucleic acid support was added in v1.14.6. The `LOGManager` (`logmanager.py`) and `log2config` module handle:

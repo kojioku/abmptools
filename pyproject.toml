@@ -84,6 +84,7 @@ abmp-pdb2fmo = "abmptools.pdb2fmo:main"
 abmp-udf2fmo = "abmptools.udf2fmo:main"
 abmp-pdbmodify = "abmptools.pdbmodify:main"
 abmp-ajf2config = "abmptools.ajf2config:main"
+abmp-ajf2inp = "abmptools.ajf2inp:main"
 abmp-ajfserial = "abmptools.ajfserial:main"
 abmp-addsolvfrag = "abmptools.addsolvfrag:main"
 

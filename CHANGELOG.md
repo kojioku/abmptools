@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added — generateajf `--target` / `-pc` と `abmptools.ajf2inp`: 版ごとにそのまま流せる `.inp`
+
+- ABINIT-MP は namelist の群を版ごとに決まった順に読み、読む群が無いか順が違うと、エネルギーを出さずに終了コード 0 で終わる。
+  `--target {rev22,rev23,v1dd2024,v1dd2024pc,v1dd2026,v2rev8}` で、ajf に加えて、その版の群を全部その版の順に書いた `.inp` を書く
+  (mkinp の段が要らない)。付けないときの出力は今までと同じ (6 通りのオプションで ajf がバイト単位で一致)
+- `python -m abmptools.ajf2inp --target <版> x.ajf`: 既にある ajf の変換。`--like <log>` でログの `READ NAMELIST` の並びから版を選ぶ
+- 版の読まない群に中身があると止まる (mkinp は黙って落としていた: Rev.23 系への `&RELPOT`、Ver.2 Rev.8 の変換での `&PBEQ` など)。
+  `&TYPEFRAG` は `&TYPFRAG` と書く。以前の mkinp が `&FRAGPAIR` に残した `&TYPEFRAG` の行は除く
+- `-pc RES CHARGE`: `PointCharge='RES=CHARGE'` と `Rsolv` の `RES=0.0`。点電荷を読む版 (`v1dd2024pc`・`v1dd2026`) でだけ通る。
+  `v1dd2026` は `&MCP` の後ろに `&RELPOT` を書き、`&MCP` だけに中身があれば `&RELPOT` に写す
+
 ### Added — tips/md-fmo: `1_trajsep.sh` と `3_fmosetup.sh` の引数 (配布対象外)
 
 - 冒頭のブロックは配布物の系 (EGFR) の値で、別の系では書き換えが要った。引数で渡した値が冒頭より優先される
