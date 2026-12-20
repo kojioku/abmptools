@@ -166,6 +166,8 @@ bash ../2_optmask-frame.sh -n index.solute.ndx -p system.top -f traj.xtc
 | `--frames s:e[:i]` | `pdb_snum` / `pdb_enum` / `pdb_interval` |
 | `--mdp` | `minscript` |
 | `--fit` | `fitmask` (指定すると `dofit=1`) |
+| `--ions near\|image\|none` | `ionmode` (既定 `near`)。下の「イオンを残した系」 |
+| `--ion-names "<名前 …>"` | `ionnames` (既定 `"NA+ NA Na+ K+ K CL Cl- CL-"`) |
 
 実行時に解決後の設定を表示するので、編集漏れはその場で分かる。
 
@@ -201,6 +203,44 @@ bash ../2_optmask-frame.sh -n index.solute.ndx -p system.top -f traj.xtc
 > 一切出ない。anchor に水が全部入った状態で autoimage が回り、静かに間違った
 > 液滴が出来る。逆に開始側が範囲外の `:841-1185` は警告こそ出るが選択ゼロで
 > 走り続ける。どちらも実行時には気づけない。
+
+## イオンを残した系 (`--ions`)
+
+カウンターイオンを top から抜かずに MD の系のまま流すとき (`1_trajsep.sh --group System`) の扱い。
+prmtop の `%FLAG RESIDUE_LABEL` に `--ion-names` の残基があるときだけ効く。イオンの無い系
+(イオンを抜いた top で `0_parmed.sh` を流した道) では、3 つのどれでも結果は同じ。
+
+| `--ions` | 液滴のイオン | autoimage | 
+|---|---|---|
+| `near` (既定) | 溶質から `--strip` Å 以内のイオンだけ (水と同じ判定) | イオンを `mobile` に入れる。無ければ `[auto]` で足す |
+| `image` | 全部。各イオンを溶質の原子に最も近い周期像へ寄せる | イオンを `fixed` に入れ、続けて `nearest_image_ions.py` で像を選び直す (向き揃えの前) |
+| `none` | なし (全部除く) | 今の `mobile` のまま |
+
+- **mobile の検査**: イオンが `mobile` にも `fixed` にも無いと、周期像の選び直しから外れ、
+  箱の反対側の像のまま距離の判定にかかる。`near` では足し、`image` では `mobile` から外して `fixed` に移す
+  (両方にあると、どちらで動かすかが決まらない)。どちらも設定の表示に `[auto]` の行が出る
+- **autoimage の fixed だけでは足りない理由**: fixed の分子は anchor の**重心**に最も近い像へ寄せられる。
+  溶質が大きいと、溶質の原子に最も近い像とは限らない。EGFR (Na+ 7、5 フレーム) では 35 個のうち 2 個が違う像に
+  置かれていた (溶質から 24.1 → 22.2 Å、36.8 → 26.7 Å)。直方体の箱だけを扱う
+- **最小化の mdp**: イオンを残した系は中性なので、`--mdp` を渡さなければ同梱の `min_aftermd_pme.mdp`
+  (PME、カットオフ 1.0 nm、拘束と収束の条件は `min_aftermd.mdp` と同じ) を使う。イオンを抜いた系は中性で
+  なくなるので、今までどおり `min_aftermd.mdp` (カットオフ 3.6 nm)
+- **途中で `--ions` を変えたとき**: 液滴はフレームのディレクトリに残し方 (`.ions`) を記録する。違う `--ions` で
+  続きから流すと止まる。作り直すなら `--redo-from arrange` (最小化はやり直さない)
+- **検証**: `check_contact.py` はイオンを溶質にも水にも数えず、`ions=` (数) と `ion_far=`
+  (溶質から最も遠いイオンの距離) を表示するだけにした。以前は遠いイオンが「周りに水の無い溶質の原子」として
+  水和殻の空隙に入り、EGFR で 25〜31 Å の NG になっていた
+
+EGFR + HYZ (Na+ 7、5 フレーム、4 スレッド) での結果:
+
+| `--ions` | 液滴の Na+ | `check_contact.py` | 時間 |
+|---|---|---|---|
+| near | 1・2・2・2・3 (最も遠いもので 2.3〜5.5 Å) | 5/5 OK | 最小化込みで 41 秒 |
+| image | 7 (最も遠いもので 13.5〜34.5 Å) | 5/5 OK | arrange だけで数秒 |
+| none | 0 | 5/5 OK | arrange だけで数秒 |
+
+`none` と、イオンを抜いた top で流す道は、同じ液滴にはならない。前者はイオンを残した中性の系を PME で最小化し、
+後者はイオンの無い (中性でない) 系をカットオフで最小化するため、溶質と水の座標が少し違う。
 
 ## 向き揃え (dofit)
 

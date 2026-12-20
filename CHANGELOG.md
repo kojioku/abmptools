@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added — tips/md-fmo `2_optmask-frame.sh --ions near|image|none` と PME の最小化 (配布対象外)
+
+- イオンを残した系の液滴の残し方を選ぶ。`near` (既定): 溶質から `--strip` 以内だけ / `image`: 全部を溶質に最も近い
+  周期像に寄せて (新しい `nearest_image_ions.py`) / `none`: 全部除く。以前は距離によらず全部を残し、像も選び直さなかった
+- イオンが autoimage の `mobile` (image では `fixed`) に無ければ足す (`[auto]` で表示)。足さないと周期像の選び直しから外れていた
+- prmtop にイオンがあり `--mdp` を渡さなければ、同梱の `min_aftermd_pme.mdp` (PME) で最小化する
+- 違う `--ions` で続きから流すと止まる (`--redo-from arrange` で作り直す)
+- `check_contact.py`: イオンを水和殻の判定に入れず、`ions=` と `ion_far=` を表示する。遠いイオンが空隙 25〜31 Å の NG になっていた
+- イオンの無い系の結果は変わらない
+
 ### Added — generateajf `--target` / `-pc` と `abmptools.ajf2inp`: 版ごとにそのまま流せる `.inp`
 
 - ABINIT-MP は namelist の群を版ごとに決まった順に読み、読む群が無いか順が違うと、エネルギーを出さずに終了コード 0 で終わる。

@@ -1,0 +1,20 @@
+; min_aftermd.mdp と同じ最小化を、イオンを残した (中性の) 系で PME で行う。
+; 2_optmask-frame.sh は、prmtop にイオンがあり --mdp を渡していないとき、これを使う。
+; イオンを除いた系 (道 (i)) は中性でなくなるので、カットオフ 3.6 nm の min_aftermd.mdp のまま。
+define       = -DPOSRES_HEAVY -DPOSRES_FC=1255 ;
+integrator   = steep     ; steepest descent
+emtol        = 1255      ; 最大の力がこれ (kJ/mol/nm) を下回ったら止める
+emstep       = 0.01
+nsteps       = 50000
+nstlist      = 10
+nstlog       = 1
+nstxout      = 0
+nstvout      = 0
+nstfout      = 0
+cutoff-scheme = Verlet
+coulombtype  = PME       ; 長距離の静電は PME
+rcoulomb     = 1.0
+rvdw         = 1.0
+fourierspacing = 0.12
+pme-order    = 4
+pbc          = xyz

@@ -40,6 +40,10 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 WATER_RESNAMES = ('WAT', 'HOH', 'SOL', 'TIP3', 'T3P')
+#: イオンの残基名 (2_optmask-frame.sh の ionnames と同じ)。溶質にも水にも数えない。
+#: 遠いイオンを溶質に数えると、その周りに水が無いことが「水和殻の穴」に見える
+#: (EGFR で Na+ を全部残した液滴の空隙が 25〜31 A になった)。
+ION_RESNAMES = ('NA+', 'NA', 'Na+', 'K+', 'K', 'CL', 'Cl-', 'CL-')
 
 
 def parse_group(spec):
@@ -84,7 +88,8 @@ def check(path, groups, contact, hole, expect_water=True):
         return False, '', 0, float('nan'), ['原子が 1 つも無い']
 
     iswat = np.isin(resname, WATER_RESNAMES)
-    sol_mask = ~iswat
+    ision = np.isin(resname, ION_RESNAMES)
+    sol_mask = ~iswat & ~ision
     sol = xyz[sol_mask]
     wo = xyz[iswat & (atname == 'O')]
 
@@ -129,8 +134,12 @@ def check(path, groups, contact, hole, expect_water=True):
         problems.append('水が 1 分子も無い')
 
     hole_ok = np.isnan(gap) or gap < hole
+    # イオンは判定に使わず、数と溶質からの最も遠い距離だけを示す
+    ions = xyz[ision]
+    ionfar = float(cKDTree(sol).query(ions, k=1)[0].max()) \
+        if len(ions) and len(sol) else float('nan')
     return ((pair_ok and hole_ok and not problems),
-            ' '.join(pair_str), len(wo), gap, problems)
+            ' '.join(pair_str), len(wo), gap, problems, len(ions), ionfar)
 
 
 def main():
@@ -152,13 +161,14 @@ def main():
     groups = [parse_group(s) for s in args.residues]
     nbad = 0
     for path in args.pdb:
-        ok, pair_str, nwat, gap, problems = check(
+        ok, pair_str, nwat, gap, problems, nion, ionfar = check(
             path, groups, args.contact, args.hole,
             expect_water=not args.allow_dry)
         name = path.split('/')[-1]
         note = ('  <- ' + ' / '.join(problems)) if problems else ''
+        ionstr = (f'ions={nion:3d} ion_far={ionfar:5.1f} ' if nion else '')
         print(f'{name:45s} {pair_str:40s} '
-              f'water={nwat:6d} max_gap={gap:6.2f}  '
+              f'water={nwat:6d} max_gap={gap:6.2f}  {ionstr}'
               f'{"OK" if ok else "*** NG ***"}{note}')
         if not ok:
             nbad += 1
