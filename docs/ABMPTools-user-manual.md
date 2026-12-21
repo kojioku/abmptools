@@ -447,7 +447,7 @@ e.g.) `python -m abmptools.generateajf -c 1eo8-ff14sb-xxxps-renamed.pdb -cmm -me
   見出しの版名とビルドの読む群が一致しないことがあるため
 - 版の読まない群に中身があると、黙って落とさずに止まる (終了コード 1、どの版なら読むかを示す)。中身の無い群は書かない
 - `PointCharge` は、点電荷を読む版 (`v1dd2024pc`・`v1dd2026`) でしか通さない
-- `PointCharge` に 2 種類以上の残基を並べたとき (`-pc NA 1 -pc CL -1` など) は警告を出す。この書き方はまだ確かめられていないので、ログの `## Point Charge Approximation` の節に全部のイオンが正しい電荷で並ぶかを確かめる
+- `PointCharge` に残基を並べたとき、符号の違う電荷が混ざる組 (`-pc NA 1 -pc CL -1` など) と 3 種類以上は警告を出す。この 2 つの書き方はまだ確かめられていないので、ログの `## Point Charge Approximation` の節に全部のイオンが正しい電荷で並ぶかを確かめる。同じ符号の 2 種類 (`-pc NA1 1 -pc NA2 1`) は警告なし
 - `v1dd2026` で `&MCP` に中身があり `&RELPOT` が無いときは、`&MCP` を `&RELPOT` にも写す
 - `&TYPEFRAG` は ABINIT-MP の読む名前 `&TYPFRAG` で書く。群の外の注釈 (`!` で始まる行) は書かない
 

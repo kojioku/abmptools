@@ -195,13 +195,10 @@ def get_args():
         named = {r[0] for r in (args.rsolv or [])}
         args.rsolv = (args.rsolv or []) + [
             [res, '0.0'] for res, _ in args.pointcharge if res not in named]
-        kinds = sorted({res for res, _ in args.pointcharge})
-        if len(kinds) > 1 and args.target is None:
+        msg = ajf2inp.pointcharge_warning(args.pointcharge)
+        if msg and args.target is None:
             # with --target the same warning comes from ajf2inp's notes
-            print('generateajf: WARNING: -pc names %d residues (%s); listing '
-                  'more than one residue in PointCharge is not yet verified. '
-                  'Check the "## Point Charge Approximation" section of the log'
-                  % (len(kinds), ','.join(kinds)), file=sys.stderr)
+            print('generateajf: WARNING: ' + msg, file=sys.stderr)
     return args
 
 

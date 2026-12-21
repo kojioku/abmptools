@@ -184,6 +184,29 @@ def test_check_contact_counts_ions_at_the_droplet_edge(tmp_path):
     assert "ion_edge" not in p.stdout          # --strip が無ければ出さない
 
 
+def test_check_contact_writes_the_ions_tsv(tmp_path):
+    a, b = tmp_path / "a_fmo_mask.pdb", tmp_path / "b_fmo_mask.pdb"
+    _droplet(a, far_ion=7.0)          # 溶質の端から 4 A: 端のイオン
+    _droplet(b, far_ion=5.0)          # 2 A: 殻は液滴の中
+    tsv = tmp_path / "ions.tsv"
+    p = subprocess.run([sys.executable, CHECKER, "--strip", "6.0",
+                        "--ions-tsv", str(tsv), str(a), str(b)],
+                       capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert tsv.read_text().splitlines() == [
+        "droplet\tions\tion_far_A\tion_edge",
+        "a_fmo_mask.pdb\t1\t4.0\t1",
+        "b_fmo_mask.pdb\t1\t2.0\t0"]
+    # イオンの無い液滴だけなら書かない
+    c = tmp_path / "c_fmo_mask.pdb"
+    c.write_text("".join(l for l in a.read_text().splitlines(True)
+                         if " NA " not in l))
+    tsv2 = tmp_path / "none.tsv"
+    subprocess.run([sys.executable, CHECKER, "--strip", "6.0",
+                    "--ions-tsv", str(tsv2), str(c)], capture_output=True, text=True)
+    assert not tsv2.exists()
+
+
 def test_image_mode_warns_that_it_is_for_comparison(tmp_path):
     p = _status(tmp_path, SOLUTE + ["NA"] * 2 + ["WAT"] * 5, "--ions", "image")
     assert p.returncode == 0, p.stderr

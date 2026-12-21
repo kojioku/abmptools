@@ -890,4 +890,5 @@ UNVERIFIED
 fi
 
 PYTHONPATH="$(clean_pythonpath)" "${PYTHON}" "${checker}" ${fragspec} \
-    --strip "${stripdist}" "${head}"-optedpdb/*_fmo_mask.pdb
+    --strip "${stripdist}" --ions-tsv "${head}-optedpdb/ions.tsv" \
+    "${head}"-optedpdb/*_fmo_mask.pdb
