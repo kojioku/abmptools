@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed — `PointCharge` の複数の残基の警告の範囲、tips/md-fmo のイオンの記録 (`ions.tsv`)
+
+- `ajf2inp` / `generateajf -pc`: 残基を並べた `PointCharge` の警告は、符号の違う電荷が混ざる組と 3 種類以上のときだけ出す。同じ符号の 2 種類 (`'NA1=1,NA2=1'`) は警告しない
+- `check_contact.py --ions-tsv`: 液滴ごとの `ions`・`ion_far`・`ion_edge` を TSV に書く (どの液滴にもイオンが無ければ書かない)。`2_optmask-frame.sh` は `<頭>-optedpdb/ions.tsv` に書く
+
 ### Added — tips/md-fmo `2_optmask-frame.sh --ions near|image|none` と PME の最小化 (配布対象外)
 
 - イオンを残した系の液滴の残し方を選ぶ。`near` (既定): 溶質から `--strip` 以内だけ / `image`: 全部を溶質に最も近い

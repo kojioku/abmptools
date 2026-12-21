@@ -129,16 +129,27 @@ def test_pointcharge_kept_on_targets_with_it(target):
     assert "  PointCharge='NA1=1'\n" in convert(ajf, target)
 
 
-def test_pointcharge_with_two_residues_warns():
+def _pc_notes(value):
     notes = []
-    convert(AJF.replace("FMO='ON'", "FMO='ON'\nPointCharge='NA=1,CL=-1'"),
+    convert(AJF.replace("FMO='ON'", "FMO='ON'\nPointCharge='%s'" % value),
             'v1dd2026', notes)
-    assert any(n.startswith('WARNING: PointCharge lists 2 residues (NA,CL=-1')
-               or 'lists 2 residues' in n for n in notes)
-    notes = []
-    convert(AJF.replace("FMO='ON'", "FMO='ON'\nPointCharge='NA=1'"),
-            'v1dd2026', notes)
-    assert not any('residues' in n for n in notes)
+    return [n for n in notes if 'PointCharge lists' in n]
+
+
+def test_pointcharge_two_residues_of_one_sign_do_not_warn():
+    assert _pc_notes('NA=1') == []
+    assert _pc_notes('NA1=1,NA2=1') == []
+    assert _pc_notes('CL1=-1,CL2=-1') == []
+
+
+def test_pointcharge_charges_of_both_signs_warn():
+    n = _pc_notes('NA=1,CL=-1')
+    assert len(n) == 1 and 'both signs' in n[0] and 'NA=1,CL=-1' in n[0]
+
+
+def test_pointcharge_three_residues_warn():
+    n = _pc_notes('NA=1,K=1,CA=2')
+    assert len(n) == 1 and 'three residues' in n[0]
 
 
 def test_duplicate_group_stops():

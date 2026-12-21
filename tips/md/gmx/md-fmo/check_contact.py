@@ -168,6 +168,9 @@ def main():
     ap.add_argument('--strip', type=float, default=None,
                     help='液滴に残した水の溶質からの距離 (A)。渡すと、水和殻が液滴の'
                          '端にかかるイオンの数 (ion_edge) を表示する')
+    ap.add_argument('--ions-tsv', metavar='PATH',
+                    help='液滴ごとのイオンの数・ion_far・ion_edge を TSV に書く '
+                         '(どの液滴にもイオンが無ければ書かない)')
     ap.add_argument('--hole', type=float, default=8.0,
                     help='水和殻の穴とみなす最大空隙 [A] (default: 8.0)')
     ap.add_argument('--allow-dry', action='store_true',
@@ -176,6 +179,7 @@ def main():
 
     groups = [parse_group(s) for s in args.residues]
     nbad = 0
+    ionrows = []
     for path in args.pdb:
         ok, pair_str, nwat, gap, problems, nion, ionfar, ionedge = check(
             path, groups, args.contact, args.hole,
@@ -185,12 +189,20 @@ def main():
         ionstr = (f'ions={nion:3d} ion_far={ionfar:5.1f} ' if nion else '')
         if nion and args.strip is not None:
             ionstr += f'ion_edge={ionedge:2d} '
+        ionrows.append((name, nion, ionfar, ionedge if args.strip is not None else ''))
 
         print(f'{name:45s} {pair_str:40s} '
               f'water={nwat:6d} max_gap={gap:6.2f}  {ionstr}'
               f'{"OK" if ok else "*** NG ***"}{note}')
         if not ok:
             nbad += 1
+    if args.ions_tsv and any(r[1] for r in ionrows):
+        with open(args.ions_tsv, 'w') as f:
+            f.write('droplet\tions\tion_far_A\tion_edge\n')
+            for name, nion, ionfar, ionedge in ionrows:
+                far = '' if nion == 0 else '%.1f' % ionfar
+                f.write(f'{name}\t{nion}\t{far}\t{ionedge if nion else 0}\n')
+        print(f'wrote {args.ions_tsv}')
     print(f'\n{len(args.pdb) - nbad}/{len(args.pdb)} OK')
     sys.exit(1 if nbad else 0)
 
