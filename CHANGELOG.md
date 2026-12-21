@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.23.0] - 2026-12-21
+
 ### Changed — `PointCharge` の複数の残基の警告の範囲、tips/md-fmo のイオンの記録 (`ions.tsv`)
 
 - `ajf2inp` / `generateajf -pc`: 残基を並べた `PointCharge` の警告は、符号の違う電荷が混ざる組と 3 種類以上のときだけ出す。同じ符号の 2 種類 (`'NA1=1,NA2=1'`) は警告しない
