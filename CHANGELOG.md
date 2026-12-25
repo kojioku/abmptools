@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.23.1] - 2026-12-26
+
 ### Fixed — `gro2udf`: `.top` / `.itp` のセクションの途中の空行の後を読み落としていた
 
 - 空行でセクションが終わったものとして読み、`[ bonds ]`・`[ angles ]`・`[ dihedrals ]`・`[ constraints ]` などの**空行より後の行を、
