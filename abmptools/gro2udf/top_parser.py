@@ -692,12 +692,28 @@ class TopParser:
         params: List[float] = []
         stmp: List[str] = []  # last parsed line tokens
 
+        def flush_torsion():
+            """Write the dihedral held back in atom1..atom4 / params."""
+            imp = is_improper([atom1, atom2, atom3, atom4], bondlist_mol)
+            tidx = self._put_torsion_type(
+                atom1, atom2, atom3, atom4, funct, imp, params,
+                atomlist_mol, torsiontypes_map, torsion_types_from_mol)
+            torsionlist_mol.append([atom1, atom2, atom3, atom4,
+                                    tidx, funct, imp, len(params)])
+
         for line in lines:
             stripped = line.strip()
 
             # --- section headers ---
             if stripped.startswith("[") and stripped.endswith("]"):
-                flg_con = False
+                # Only a header ends a section, so the last multi-term
+                # dihedral is written here whatever section follows.
+                if flg5 and params:
+                    flush_torsion()
+                    atom1 = atom2 = atom3 = atom4 = 0
+                    params = []
+                    stmp = []
+                flg_con = flg_mol = False
                 flg_excl = flg_vs = False
                 if skip_molecule:
                     sec = _SECTION_RE.match(stripped)
@@ -754,14 +770,6 @@ class TopParser:
                 continue
             elif _is_section(stripped, "dihedrals"):
                 logger.info("reading dihedrals")
-                # flush pending torsion
-                if len(stmp) == 8 and len(params) > 0:
-                    imp = is_improper([atom1, atom2, atom3, atom4], bondlist_mol)
-                    tidx = self._put_torsion_type(
-                        atom1, atom2, atom3, atom4, funct, imp, params,
-                        atomlist_mol, torsiontypes_map, torsion_types_from_mol)
-                    torsionlist_mol.append([atom1, atom2, atom3, atom4,
-                                            tidx, funct, imp, len(params)])
                 flg1, flg2, flg3, flg4, flg5 = False, False, False, False, True
                 atom1 = atom2 = atom3 = atom4 = 0
                 params = []
@@ -769,14 +777,6 @@ class TopParser:
                 continue
             elif _is_section(stripped, "molecules"):
                 logger.info("reading molecules")
-                # flush pending torsion
-                if flg5 and len(stmp) == 8 and len(params) > 0:
-                    imp = is_improper([atom1, atom2, atom3, atom4], bondlist_mol)
-                    tidx = self._put_torsion_type(
-                        atom1, atom2, atom3, atom4, funct, imp, params,
-                        atomlist_mol, torsiontypes_map, torsion_types_from_mol)
-                    torsionlist_mol.append([atom1, atom2, atom3, atom4,
-                                            tidx, funct, imp, len(params)])
                 atomlist.append(atomlist_mol)
                 bondlist.append(bondlist_mol)
                 anglelist.append(anglelist_mol)
@@ -801,31 +801,10 @@ class TopParser:
             if _is_comment(line):
                 continue
             if _is_blank(line):
-                if flg1:
-                    flg1 = False
-                elif flg2:
-                    flg2 = False
-                elif flg3:
-                    flg3 = False
-                elif flg4:
-                    flg4 = False
-                elif flg5:
-                    # blank line in dihedrals: flush pending torsion
-                    if len(stmp) == 8 and len(params) > 0:
-                        imp = is_improper([atom1, atom2, atom3, atom4], bondlist_mol)
-                        tidx = self._put_torsion_type(
-                            atom1, atom2, atom3, atom4, funct, imp, params,
-                            atomlist_mol, torsiontypes_map, torsion_types_from_mol)
-                        torsionlist_mol.append([atom1, atom2, atom3, atom4,
-                                                tidx, funct, imp, len(params)])
-                        atom1 = atom2 = atom3 = atom4 = 0
-                        params = []
-                        stmp = []
-                    flg5 = False
-                elif flg_con:
-                    flg_con = False
-                elif flg_mol:
-                    flg_mol = False
+                # A blank line does not end a section in GROMACS. martinize2
+                # puts one between the groups inside [ bonds ] (backbone,
+                # elastic network, side chains), and everything after the
+                # first group used to be lost without a word.
                 continue
 
             stmp = _fields(line)
@@ -1028,7 +1007,10 @@ class TopParser:
                 if mol_types:
                     self._constraint_pairs.setdefault(
                         mol_types[-1], []).append((a1, a2))
-                if self.constraints_as_bonds is not None:
+                # #ifdef is not evaluated, so a pair written both as a bond
+                # (FLEXIBLE) and as a constraint is seen twice: one bond.
+                if self.constraints_as_bonds is not None and not any(
+                        {a1, a2} == {b[0], b[1]} for b in bondlist_mol):
                     tidx = self._put_bond_type(
                         a1, a2, 1, body[3], self.constraints_as_bonds,
                         atomlist_mol, bondtypes_map, bond_types_from_mol)

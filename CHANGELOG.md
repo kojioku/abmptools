@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed — `gro2udf`: `.top` / `.itp` のセクションの途中の空行の後を読み落としていた
+
+- 空行でセクションが終わったものとして読み、`[ bonds ]`・`[ angles ]`・`[ dihedrals ]`・`[ constraints ]` などの**空行より後の行を、
+  何も言わずに捨てていた**。martinize2 の `.itp` は、主鎖・弾性ネットワーク・側鎖の結合の間に空行を入れるので、
+  弾性ネットワークと側鎖の結合が UDF に入らず、`--make-whole` も周期境界で切れた分子をつなげなかった。
+  セクションは次の見出しまで続く (GROMACS と同じ)
+- 同じ 2 粒子が `[ bonds ]` (`#ifdef FLEXIBLE`) と `[ constraints ]` の両方に書かれているとき、`--constraints-as-bonds` は結合を 1 本だけ書く
+
 ## [2.23.0] - 2026-12-21
 
 ### Changed — `PointCharge` の複数の残基の警告の範囲、tips/md-fmo のイオンの記録 (`ions.tsv`)
