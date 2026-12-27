@@ -109,6 +109,19 @@ def generate_packmol_input(
     return "\n".join(lines)
 
 
+def _packmol_name(path: str, build_dir: str) -> str:
+    """*path* as Packmol is given it: relative to *build_dir*, where Packmol runs.
+
+    Packmol cuts a file name at the first space and takes no quotes, so an absolute path
+    below a folder such as ``my work`` is not found.
+    """
+    full = Path(path).resolve()
+    try:
+        return os.path.relpath(full, Path(build_dir).resolve())
+    except ValueError:                      # another drive (Windows)
+        return str(full)
+
+
 def run_packmol(
     pdb_paths: List[str],
     counts: List[int],
@@ -154,17 +167,15 @@ def run_packmol(
     packmol_bin = _find_packmol(packmol_path)
     os.makedirs(build_dir, exist_ok=True)
 
-    abs_pdb_paths = [str(Path(p).resolve()) for p in pdb_paths]
-    abs_output_pdb = str(Path(output_pdb).resolve())
-
-    abs_cluster_pdb = str(Path(cluster_pdb).resolve()) if cluster_pdb else None
+    names = [_packmol_name(p, build_dir) for p in pdb_paths]
+    cluster_name = _packmol_name(cluster_pdb, build_dir) if cluster_pdb else None
     inp_text = generate_packmol_input(
-        abs_pdb_paths, counts, box_size_nm, abs_output_pdb,
+        names, counts, box_size_nm, _packmol_name(output_pdb, build_dir),
         tolerance=tolerance, seed=seed,
-        cluster_pdb=abs_cluster_pdb,
+        cluster_pdb=cluster_name,
     )
     inp_path = os.path.join(build_dir, "packmol.inp")
-    Path(inp_path).write_text(inp_text)
+    Path(inp_path).write_text(inp_text, encoding="utf-8")
     logger.info("Packmol input written to %s", inp_path)
 
     with open(inp_path, "rb") as inp_fh:
@@ -177,7 +188,7 @@ def run_packmol(
         )
 
     log_path = os.path.join(build_dir, "packmol.log")
-    Path(log_path).write_text(result.stdout + "\n" + result.stderr)
+    Path(log_path).write_text(result.stdout + "\n" + result.stderr, encoding="utf-8")
 
     # Packmol exit-code 173 means "ENDED WITHOUT PERFECT PACKING": the
     # solver couldn't satisfy the tolerance everywhere but still wrote

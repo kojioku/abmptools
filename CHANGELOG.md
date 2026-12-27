@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed — 空白を含むフォルダでの Packmol (`amorphous.packing.run_packmol`)
+
+- 作業フォルダのパスに空白があると「Could not open file」で止まっていた。Packmol はファイル名を空白で切り、引用符も受け付けない。
+  `packmol.inp` には、作業フォルダからの相対パスを書く
+
 ## [2.23.1] - 2026-12-26
 
 ### Fixed — `gro2udf`: `.top` / `.itp` のセクションの途中の空行の後を読み落としていた
