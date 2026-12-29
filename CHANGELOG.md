@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.23.2] - 2026-12-29
+
 ### Fixed — 空白を含むフォルダでの Packmol (`amorphous.packing.run_packmol`)
 
 - 作業フォルダのパスに空白があると「Could not open file」で止まっていた。Packmol はファイル名を空白で切り、引用符も受け付けない。
