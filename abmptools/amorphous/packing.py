@@ -122,6 +122,20 @@ def _packmol_name(path: str, build_dir: str) -> str:
         return str(full)
 
 
+def _readable_by_packmol(name: str) -> bool:
+    """Whether Packmol can open *name*: no space (it cuts there), ASCII only (its code page on Windows)."""
+    return name.isascii() and not any(c.isspace() for c in name)
+
+
+def _packmol_input(path: str, build_dir: str, local: str) -> str:
+    """The name for an input file; one that Packmol cannot open is copied into *build_dir* as *local*."""
+    name = _packmol_name(path, build_dir)
+    if _readable_by_packmol(name):
+        return name
+    shutil.copyfile(path, os.path.join(build_dir, local))
+    return local
+
+
 def run_packmol(
     pdb_paths: List[str],
     counts: List[int],
@@ -167,10 +181,14 @@ def run_packmol(
     packmol_bin = _find_packmol(packmol_path)
     os.makedirs(build_dir, exist_ok=True)
 
-    names = [_packmol_name(p, build_dir) for p in pdb_paths]
-    cluster_name = _packmol_name(cluster_pdb, build_dir) if cluster_pdb else None
+    names = [_packmol_input(p, build_dir, f"packmol_input_{i}.pdb") for i, p in enumerate(pdb_paths, 1)]
+    cluster_name = _packmol_input(cluster_pdb, build_dir, "packmol_input_cluster.pdb") if cluster_pdb else None
+    output_name = _packmol_name(output_pdb, build_dir)
+    moved = not _readable_by_packmol(output_name)
+    if moved:
+        output_name = "packmol_output.pdb"
     inp_text = generate_packmol_input(
-        names, counts, box_size_nm, _packmol_name(output_pdb, build_dir),
+        names, counts, box_size_nm, output_name,
         tolerance=tolerance, seed=seed,
         cluster_pdb=cluster_name,
     )
@@ -189,6 +207,9 @@ def run_packmol(
 
     log_path = os.path.join(build_dir, "packmol.log")
     Path(log_path).write_text(result.stdout + "\n" + result.stderr, encoding="utf-8")
+
+    if moved and result.returncode in (0, 173) and os.path.isfile(os.path.join(build_dir, output_name)):
+        shutil.move(os.path.join(build_dir, output_name), output_pdb)
 
     # Packmol exit-code 173 means "ENDED WITHOUT PERFECT PACKING": the
     # solver couldn't satisfy the tolerance everywhere but still wrote
